@@ -5,7 +5,8 @@ import { OverviewTab } from './components/OverviewTab.js';
 import { InventoryTab } from './components/InventoryTab.js';
 import { ExpiryTab } from './components/ExpiryTab.js';
 import { RedistributionTab } from './components/RedistributionTab.js';
-import type { IntelligenceSnapshot } from './engine/types.js';
+import { AuditTab } from './components/AuditTab.js';
+import type { AuditLogEntry, InTransitShipment, IntelligenceSnapshot } from './engine/types.js';
 
 interface HealthStatus {
   status: string;
@@ -18,10 +19,12 @@ interface HealthStatus {
 interface DashboardResponse {
   scenarioId: string;
   currentSimDay: number;
+  inTransit: InTransitShipment[];
+  auditLog: AuditLogEntry[];
   intelligence: IntelligenceSnapshot;
 }
 
-type ActiveTab = 'overview' | 'inventory' | 'expiry' | 'redistribution';
+type ActiveTab = 'overview' | 'inventory' | 'expiry' | 'redistribution' | 'audit';
 
 export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -73,6 +76,23 @@ export function App() {
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
     setUser(null);
+  }
+
+  async function handleTransferDecide(
+    proposalId: string,
+    payload: { action: 'APPROVE' | 'MODIFY' | 'REJECT'; quantity?: number; note?: string },
+  ): Promise<{ ok: boolean; error?: string }> {
+    const res = await fetch(`/api/transfers/${encodeURIComponent(proposalId)}/decide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const body = (await res.json()) as DashboardResponse & { error?: string };
+    if (!res.ok) {
+      return { ok: false, error: body.error ?? 'Decision failed' };
+    }
+    setDashboard(body);
+    return { ok: true };
   }
 
   if (!authChecked) {
@@ -151,6 +171,10 @@ export function App() {
                 id: 'redistribution',
                 label: `Redistribution (${dashboard?.intelligence.proposals.length ?? 0})`,
               },
+              {
+                id: 'audit',
+                label: `Audit Log (${dashboard?.auditLog.length ?? 0})`,
+              },
             ] as const
           ).map((tab) => (
             <button
@@ -184,8 +208,15 @@ export function App() {
           <InventoryTab forecasts={dashboard.intelligence.forecasts} />
         ) : activeTab === 'expiry' ? (
           <ExpiryTab expiryRisks={dashboard.intelligence.expiryRisks} />
+        ) : activeTab === 'redistribution' ? (
+          <RedistributionTab
+            proposals={dashboard.intelligence.proposals}
+            inTransit={dashboard.inTransit}
+            userRole={user.role}
+            onDecide={handleTransferDecide}
+          />
         ) : (
-          <RedistributionTab proposals={dashboard.intelligence.proposals} />
+          <AuditTab auditLog={dashboard.auditLog} />
         )}
       </main>
     </div>

@@ -3,9 +3,9 @@ import path from 'node:path';
 import type { AppEnv } from './env.js';
 import { createSeededDemoUsers, type StoredUser } from './auth.js';
 import { createClassicPreset } from '../src/data/classicPreset.js';
-import type { NetworkDataset } from '../src/engine/types.js';
+import type { AuditLogEntry, InTransitShipment, NetworkDataset } from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export interface StoreState {
   schemaVersion: number;
@@ -14,6 +14,9 @@ export interface StoreState {
   seeded: boolean;
   users: StoredUser[];
   dataset: NetworkDataset;
+  inTransit: InTransitShipment[];
+  rejectedPairs: string[];
+  auditLog: AuditLogEntry[];
 }
 
 export interface Store {
@@ -44,6 +47,10 @@ function migrateToLatest(raw: Record<string, unknown>, env: AppEnv): StoreState 
       ? (raw.dataset as NetworkDataset)
       : { ...createClassicPreset(), currentSimDay };
 
+  const inTransit = Array.isArray(raw.inTransit) ? (raw.inTransit as InTransitShipment[]) : [];
+  const rejectedPairs = Array.isArray(raw.rejectedPairs) ? (raw.rejectedPairs as string[]) : [];
+  const auditLog = Array.isArray(raw.auditLog) ? (raw.auditLog as AuditLogEntry[]) : [];
+
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     scenarioId,
@@ -51,6 +58,9 @@ function migrateToLatest(raw: Record<string, unknown>, env: AppEnv): StoreState 
     seeded: typeof raw.seeded === 'boolean' ? raw.seeded : true,
     users,
     dataset,
+    inTransit,
+    rejectedPairs,
+    auditLog,
   };
 }
 
@@ -77,6 +87,9 @@ export function initStore(env: AppEnv): Store {
       seeded: true,
       users: env.AUTH_MODE === 'demo' ? createSeededDemoUsers() : [],
       dataset,
+      inTransit: [],
+      rejectedPairs: [],
+      auditLog: [],
     };
     writeAtomic(filePath, state);
   } else {

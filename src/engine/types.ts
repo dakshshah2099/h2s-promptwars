@@ -161,6 +161,27 @@ export interface InTransitShipment {
   delayedDays: number;
 }
 
+export type AuditAction =
+  | 'TRANSFER_APPROVED'
+  | 'TRANSFER_MODIFIED'
+  | 'TRANSFER_REJECTED'
+  | 'PO_APPROVED'
+  | 'SIM_STEPPED'
+  | 'SHOCK_INJECTED'
+  | 'SCENARIO_CHANGED'
+  | 'DATASET_IMPORTED';
+
+export interface AuditLogEntry {
+  id: string;
+  simDay: number;
+  timestampIso: string;
+  actorName: string;
+  actorRole: OperatorRole;
+  action: AuditAction;
+  targetId: string;
+  summary: string;
+}
+
 export interface IntelligenceSnapshot {
   currentSimDay: number;
   forecasts: FacilityMedicineForecast[];

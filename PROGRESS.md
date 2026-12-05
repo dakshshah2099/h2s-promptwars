@@ -9,7 +9,7 @@ Tracking tracer-bullet slices under `.scratch/medpulse-platform/issues/`.
 | 03 | Domain Engine (Clock, Holt Forecast, FEFO, Classic Data) | `done` | `tsc`, ESLint, Vitest (3/3 engine tests) passing |
 | 04 | Core Dashboards on 3-Facility Classic Demo | `done` | `tsc`, ESLint, Vitest (1/1), Playwright smoke passing |
 | 05 | Redistribution Optimizer & Read-Only Transfer Proposals | `done` | `tsc`, ESLint, Vitest (2/2), Playwright smoke passing |
-| 06 | Transfer Approval Workflow, In-Transit Shipments & Shared Audit Service | `in-progress` | Blocked by 05 (parallel with 07) |
+| 06 | Transfer Approval Workflow, In-Transit Shipments & Shared Audit Service | `done` | `tsc`, ESLint, Vitest (2/2), Playwright smoke passing |
 | 07 | Interactive Network Flow Map | `in-progress` | Blocked by 05 (parallel with 06) |
 | 08 | Intelligent Procurement Planning with Redistribution Netting | `pending` | Blocked by 06 |
 | 09 | Time-Step Simulator | `pending` | Blocked by 06, 08 |

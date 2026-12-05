@@ -1,6 +1,9 @@
+import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { analyzeCoreIntelligence } from '../src/engine/briefings.js';
+import { validateTransferQuantity } from '../src/engine/redistribution.js';
+import { appendAuditEntry } from './audit.js';
 import type { AppEnv } from './env.js';
 import type { Store } from './store.js';
 import {
@@ -20,6 +23,12 @@ const loginSchema = z.object({
 
 const demoQuickLoginSchema = z.object({
   role: z.enum(['DIRECTOR', 'OFFICER', 'PHARMACIST']),
+});
+
+const transferDecisionSchema = z.object({
+  action: z.enum(['APPROVE', 'MODIFY', 'REJECT']),
+  quantity: z.number().int().positive().optional(),
+  note: z.string().max(240).optional(),
 });
 
 export function createApp(env: AppEnv, store: Store): Hono {
@@ -102,14 +111,141 @@ export function createApp(env: AppEnv, store: Store): Hono {
 
   app.get('/api/dashboard', requireAuth(env), (c) => {
     const state = store.getState();
-    const intelligence = analyzeCoreIntelligence(state.dataset);
+    const intelligence = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+    );
     return c.json({
       scenarioId: state.scenarioId,
       currentSimDay: state.currentSimDay,
       dataset: state.dataset,
+      inTransit: state.inTransit,
+      auditLog: state.auditLog,
       intelligence,
     });
   });
+
+  app.post(
+    '/api/transfers/:id/decide',
+    requireAuth(env),
+    requireRole(['DIRECTOR', 'OFFICER']),
+    async (c) => {
+      const proposalId = c.req.param('id');
+      const parsed = transferDecisionSchema.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) {
+        return c.json({ error: 'Invalid transfer decision payload' }, 400);
+      }
+
+      const state = store.getState();
+      const actor = c.get('user');
+      const snapshot = analyzeCoreIntelligence(
+        state.dataset,
+        state.inTransit,
+        state.rejectedPairs,
+      );
+      const proposal = snapshot.proposals.find((p) => p.id === proposalId);
+      if (!proposal) {
+        return c.json({ error: 'Transfer proposal not found or already resolved' }, 404);
+      }
+
+      if (parsed.data.action === 'REJECT') {
+        const pairKey = `${proposal.fromFacilityId}::${proposal.toFacilityId}::${proposal.medicineId}`;
+        const nextAudit = appendAuditEntry(
+          state.auditLog,
+          state.currentSimDay,
+          actor,
+          'TRANSFER_REJECTED',
+          proposal.id,
+          `Rejected ${proposal.quantity}u ${proposal.medicineName} (${proposal.fromFacilityName} -> ${proposal.toFacilityName})${parsed.data.note ? `: ${parsed.data.note}` : ''}`,
+        );
+        store.setState({
+          ...state,
+          rejectedPairs: [...state.rejectedPairs, pairKey],
+          auditLog: nextAudit,
+        });
+      } else {
+        const requestedQty =
+          parsed.data.action === 'MODIFY'
+            ? (parsed.data.quantity ?? proposal.quantity)
+            : proposal.quantity;
+        const med = state.dataset.medicines.find((m) => m.id === proposal.medicineId);
+        if (!med) return c.json({ error: 'Medicine not found' }, 404);
+
+        const check = validateTransferQuantity(
+          state.dataset,
+          snapshot.forecasts,
+          proposal,
+          requestedQty,
+          med,
+        );
+        if (!check.valid) {
+          return c.json({ error: check.reason ?? 'Transfer constraint violated' }, 400);
+        }
+
+        let batchExpiry = state.currentSimDay + 30;
+        const updatedBatches = state.dataset.batches
+          .map((b) => {
+            if (b.id === proposal.batchId) {
+              batchExpiry = b.expiryDay;
+              return { ...b, quantity: b.quantity - requestedQty };
+            }
+            return b;
+          })
+          .filter((b) => b.quantity > 0);
+
+        const shipment = {
+          id: `shp-${crypto.randomUUID().slice(0, 8)}`,
+          proposalId: proposal.id,
+          fromFacilityId: proposal.fromFacilityId,
+          fromFacilityName: proposal.fromFacilityName,
+          toFacilityId: proposal.toFacilityId,
+          toFacilityName: proposal.toFacilityName,
+          medicineId: proposal.medicineId,
+          medicineName: proposal.medicineName,
+          batchId: proposal.batchId,
+          quantity: requestedQty,
+          expiryDay: batchExpiry,
+          dispatchedDay: state.currentSimDay,
+          arrivalDay: state.currentSimDay + proposal.transitDays,
+          delayedDays: 0,
+        };
+
+        const actionType =
+          parsed.data.action === 'MODIFY' ? 'TRANSFER_MODIFIED' : 'TRANSFER_APPROVED';
+        const nextAudit = appendAuditEntry(
+          state.auditLog,
+          state.currentSimDay,
+          actor,
+          actionType,
+          shipment.id,
+          `${actionType === 'TRANSFER_MODIFIED' ? 'Modified & approved' : 'Approved'} ${requestedQty}u ${proposal.medicineName} from ${proposal.fromFacilityName} to ${proposal.toFacilityName} (Batch ${proposal.batchId}, ETA Day ${shipment.arrivalDay})`,
+        );
+
+        store.setState({
+          ...state,
+          dataset: { ...state.dataset, batches: updatedBatches },
+          inTransit: [...state.inTransit, shipment],
+          auditLog: nextAudit,
+        });
+      }
+
+      const updated = store.getState();
+      const nextIntel = analyzeCoreIntelligence(
+        updated.dataset,
+        updated.inTransit,
+        updated.rejectedPairs,
+      );
+      return c.json({
+        scenarioId: updated.scenarioId,
+        currentSimDay: updated.currentSimDay,
+        dataset: updated.dataset,
+        inTransit: updated.inTransit,
+        auditLog: updated.auditLog,
+        intelligence: nextIntel,
+      });
+    },
+  );
 
   // Protected RBAC probe used for operational permissions verification
   app.post(
