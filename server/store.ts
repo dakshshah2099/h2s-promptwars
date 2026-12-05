@@ -1,14 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppEnv } from './env.js';
+import { createSeededDemoUsers, type StoredUser } from './auth.js';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 export interface StoreState {
   schemaVersion: number;
   scenarioId: 'classic-3-facility' | 'regional-6-facility';
   currentSimDay: number;
   seeded: boolean;
+  users: StoredUser[];
 }
 
 export interface Store {
@@ -16,19 +18,28 @@ export interface Store {
   setState: (next: StoreState) => void;
 }
 
-function migrateToLatest(raw: Record<string, unknown>): StoreState {
+function migrateToLatest(raw: Record<string, unknown>, env: AppEnv): StoreState {
   const version = typeof raw.schemaVersion === 'number' ? raw.schemaVersion : 0;
   if (version > CURRENT_SCHEMA_VERSION) {
     throw new Error(
       `Unsupported store schemaVersion ${version}; current is ${CURRENT_SCHEMA_VERSION}`,
     );
   }
+  const existingUsers = Array.isArray(raw.users) ? (raw.users as StoredUser[]) : [];
+  const users =
+    existingUsers.length > 0
+      ? existingUsers
+      : env.AUTH_MODE === 'demo'
+        ? createSeededDemoUsers()
+        : [];
+
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     scenarioId:
       raw.scenarioId === 'regional-6-facility' ? 'regional-6-facility' : 'classic-3-facility',
     currentSimDay: typeof raw.currentSimDay === 'number' ? raw.currentSimDay : 0,
     seeded: typeof raw.seeded === 'boolean' ? raw.seeded : true,
+    users,
   };
 }
 
@@ -52,6 +63,7 @@ export function initStore(env: AppEnv): Store {
       scenarioId: env.DEFAULT_SCENARIO,
       currentSimDay: 0,
       seeded: true,
+      users: env.AUTH_MODE === 'demo' ? createSeededDemoUsers() : [],
     };
     writeAtomic(filePath, state);
   } else {
@@ -64,10 +76,10 @@ export function initStore(env: AppEnv): Store {
           `Store schemaVersion ${existingVersion} requires migration to ${CURRENT_SCHEMA_VERSION} and AUTO_MIGRATE=false`,
         );
       }
-      state = migrateToLatest(raw);
+      state = migrateToLatest(raw, env);
       writeAtomic(filePath, state);
     } else {
-      state = migrateToLatest(raw);
+      state = migrateToLatest(raw, env);
     }
   }
 

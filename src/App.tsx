@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Activity, ShieldCheck } from 'lucide-react';
+import { Activity, LogOut, ShieldCheck } from 'lucide-react';
+import { LoginView, type AuthUser } from './components/LoginView.js';
 
 interface HealthStatus {
   status: string;
@@ -11,25 +12,52 @@ interface HealthStatus {
 
 export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/health')
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<HealthStatus>;
+    Promise.all([
+      fetch('/api/health').then((r) => r.json() as Promise<HealthStatus>),
+      fetch('/api/auth/me').then(async (r) =>
+        r.ok ? ((await r.json()) as { user: AuthUser }).user : null,
+      ),
+    ])
+      .then(([h, u]) => {
+        if (!active) return;
+        setHealth(h);
+        setUser(u);
+        setAuthChecked(true);
       })
-      .then((data) => {
-        if (active) setHealth(data);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Health check failed');
+      .catch(() => {
+        if (active) setAuthChecked(true);
       });
+
     return () => {
       active = false;
     };
   }, []);
+
+  async function handleLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setUser(null);
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-sm text-slate-600">
+        Loading MedPulse AI…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-dvh bg-slate-50">
+        <LoginView authMode={health?.authMode ?? 'demo'} onAuthenticated={setUser} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh flex flex-col bg-slate-50 text-slate-900">
@@ -44,21 +72,29 @@ export function App() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-medium">
-            {health ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+            {health && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700 tabular-nums">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 System Ready · Day {health.currentSimDay} · {health.authMode.toUpperCase()}
               </span>
-            ) : error ? (
-              <span className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-red-700">
-                API Offline ({error})
-              </span>
-            ) : (
-              <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-slate-600">
-                Connecting…
-              </span>
             )}
+
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-slate-800">
+              <span>{user.name}</span>
+              <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                {user.role}
+              </span>
+            </span>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              Sign Out
+            </button>
           </div>
         </div>
       </header>
@@ -69,8 +105,10 @@ export function App() {
             Medicine Supply Intelligence Workspace
           </h2>
           <p className="mt-2 max-w-[70ch] text-sm text-slate-600">
-            Proactive stockout prediction, FEFO batch expiry prevention, and constraint-aware
-            redistribution across healthcare facilities.
+            Signed in as <strong>{user.name}</strong> ({user.role}).
+            {user.role === 'PHARMACIST'
+              ? ' Read-only operational view active.'
+              : ' Operational approvals enabled.'}
           </p>
         </section>
       </main>

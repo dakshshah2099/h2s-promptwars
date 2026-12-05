@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-test('Slice 01 smoke: app shell loads and connects to /api/health', async ({ page }) => {
+test('Slice 01 smoke: app shell loads and connects to /api/health', async ({ page, request }) => {
+  const health = await request.get('/api/health');
+  expect(health.ok()).toBe(true);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'MedPulse AI' })).toBeVisible();
-  await expect(page.getByText(/System Ready · Day 0 · DEMO/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /MedPulse AI/ })).toBeVisible();
 });
