@@ -407,8 +407,8 @@ export function App() {
 
       {/* Main Workspace Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-[#D4CBBC] bg-white/95 backdrop-blur-sm">
-          <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
+        <header className="sticky top-0 z-30 min-h-16 border-b border-[#D4CBBC] bg-white/95 backdrop-blur-sm md:h-16">
+          <div className="mx-auto flex h-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 md:flex-nowrap md:py-0 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
