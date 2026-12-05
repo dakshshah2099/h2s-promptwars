@@ -229,4 +229,85 @@ describe('AI Multi-Provider Router & Endpoints', () => {
     expect(stepped.dashboard.currentSimDay).toBe(3);
     expect(Number.isInteger(stepped.dashboard.intelligence.kpis.totalOnHandUnits)).toBe(true);
   });
+
+  it('stages pending voice actions for confirmation click and routes STT/TTS with failover', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      // Primary STT 500 -> fallback whisper-large-v3 200
+      .mockResolvedValueOnce(new Response('STT busy', { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ text: 'Advance simulation +3d' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      // Orpheus TTS 200
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([82, 73, 70, 70]), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/wav' },
+        }),
+      );
+
+    const app = setupTestApp(
+      {
+        AI_ENABLED: 'true',
+        LLM_BASE_URL: 'https://api.groq.com/openai/v1',
+        LLM_API_KEY: 'test-key',
+        LLM_STT_MODEL: 'whisper-large-v3-turbo',
+        LLM_STT_FALLBACK_MODEL: 'whisper-large-v3',
+        LLM_TTS_MODEL: 'canopylabs/orpheus-v1-english',
+      },
+      fetchMock,
+    );
+
+    const directorCookie = await loginAs(app, 'DIRECTOR');
+
+    const form = new FormData();
+    form.append('audio', new File([new Uint8Array([1, 2, 3, 4])], 'voice.webm', { type: 'audio/webm' }));
+    const sttRes = await app.request('/api/ai/transcribe', {
+      method: 'POST',
+      headers: { Cookie: directorCookie },
+      body: form,
+    });
+    expect(sttRes.status).toBe(200);
+    const stt = (await sttRes.json()) as { text: string; modelUsed: string };
+    expect(stt.text).toBe('Advance simulation +3d');
+    expect(stt.modelUsed).toBe('whisper-large-v3');
+
+    const speakRes = await app.request('/api/ai/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: directorCookie },
+      body: JSON.stringify({ text: 'Advancing simulation by 3 days.' }),
+    });
+    expect(speakRes.status).toBe(200);
+    expect(speakRes.headers.get('content-type')).toContain('audio/wav');
+
+    // Stage command with requireConfirmation: true (uses deterministic fallback when LLM chat call isn't mocked)
+    const offlineApp = setupTestApp();
+    const offlineCookie = await loginAs(offlineApp, 'DIRECTOR');
+    const stageRes = await offlineApp.request('/api/ai/copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: offlineCookie },
+      body: JSON.stringify({ question: 'Advance simulation +3d', requireConfirmation: true }),
+    });
+    expect(stageRes.status).toBe(200);
+    const staged = (await stageRes.json()) as {
+      actionStatus: string;
+      pendingCommand: unknown;
+    };
+    expect(staged.actionStatus).toBe('PENDING_CONFIRMATION');
+
+    const confirmRes = await offlineApp.request('/api/ai/copilot/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: offlineCookie },
+      body: JSON.stringify({ command: staged.pendingCommand }),
+    });
+    expect(confirmRes.status).toBe(200);
+    const confirmed = (await confirmRes.json()) as {
+      actionStatus: string;
+      dashboard: { currentSimDay: number };
+    };
+    expect(confirmed.actionStatus).toBe('EXECUTED');
+    expect(confirmed.dashboard.currentSimDay).toBe(3);
+  });
 });

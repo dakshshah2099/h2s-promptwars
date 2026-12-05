@@ -163,6 +163,15 @@ export function App() {
         });
         return;
       }
+      if (e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        setActiveTab('overview');
+        setMobileNavOpen(false);
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new CustomEvent('medpulse:toggle-voice'));
+        });
+        return;
+      }
       if (e.key === '?') {
         e.preventDefault();
         if (shortcutsDialogRef.current?.open) {
@@ -715,6 +724,7 @@ export function App() {
                 ['1 – 6', 'Switch workspace views'],
                 ['[', 'Collapse or expand sidebar'],
                 ['/', 'Focus AI Supply Copilot'],
+                ['v', 'Toggle Voice Supply Agent'],
                 ['?', 'Toggle this shortcuts guide'],
                 ['Esc', 'Close active modal or menu'],
               ].map(([keyLabel, desc]) => (

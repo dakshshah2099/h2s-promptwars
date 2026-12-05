@@ -25,6 +25,11 @@ test('AI Copilot, Briefing Enrichment, and Executive Transfer Memo work in offli
   await dialog.getByRole('button', { name: /Close/i }).click();
 
   await page.getByRole('button', { name: /Overview & AI Briefings/ }).click();
+  await expect(page.getByRole('button', { name: /Mute voice reply/i })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /Mute voice reply/i }).click();
+  await expect(page.getByRole('button', { name: /Enable voice reply/i })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: /Start voice command/i })).toBeVisible();
+
   await page.getByRole('button', { name: /Advance simulation \+3d/i }).click();
   await expect(page.getByText(/Advanced simulation \+3d to Day 3/i)).toBeVisible();
   await expect(page.getByRole('banner').getByText(/^Day 3$/)).toBeVisible();

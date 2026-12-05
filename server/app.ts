@@ -10,8 +10,8 @@ import { exportDatasetCsv, parseAndApplyImport } from '../src/engine/importExpor
 import { createClassicPreset } from '../src/data/classicPreset.js';
 import { createRegionalPreset } from '../src/data/regionalPreset.js';
 import { appendAuditEntry } from './audit.js';
-import { AiRouterService } from './ai.js';
-import { executeCopilotCommand } from './aiExecutor.js';
+import { AiRouterService, copilotCommandSchema } from './ai.js';
+import { describeCopilotCommand, executeCopilotCommand } from './aiExecutor.js';
 import type { AppEnv } from './env.js';
 import type { Store } from './store.js';
 import {
@@ -1472,7 +1472,10 @@ export function createApp(
 
   app.post('/api/ai/copilot', requireAuth(env), async (c) => {
     const parsed = z
-      .object({ question: z.string().min(2).max(500) })
+      .object({
+        question: z.string().min(2).max(500),
+        requireConfirmation: z.boolean().optional().default(false),
+      })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: 'Question must be 2–500 characters' }, 400);
@@ -1486,6 +1489,19 @@ export function createApp(
       state.scheduledOrders,
     );
     const result = await aiRouter.askSupplyCopilot(parsed.data.question, snapshot, state.dataset);
+    if (
+      parsed.data.requireConfirmation &&
+      result.command &&
+      result.command.type !== 'NONE'
+    ) {
+      const preview = describeCopilotCommand(result.command, snapshot) ?? 'Confirm voice action';
+      return c.json({
+        ...result,
+        actionStatus: 'PENDING_CONFIRMATION',
+        actionTaken: preview,
+        pendingCommand: result.command,
+      });
+    }
     const execResult = executeCopilotCommand(result.command, store, actor, snapshot);
     return c.json({
       ...result,
@@ -1493,6 +1509,75 @@ export function createApp(
       actionTaken: execResult.actionTaken,
       dashboard: execResult.dashboard,
     });
+  });
+
+  app.post('/api/ai/copilot/confirm', requireAuth(env), async (c) => {
+    const parsed = z
+      .object({ command: copilotCommandSchema })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid pending command payload' }, 400);
+    }
+    const state = store.getState();
+    const actor = c.get('user');
+    const snapshot = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    const execResult = executeCopilotCommand(parsed.data.command, store, actor, snapshot);
+    return c.json(execResult);
+  });
+
+  app.post('/api/ai/transcribe', requireAuth(env), async (c) => {
+    if (!aiRouter.isConfigured) {
+      return c.json({ error: 'Cloud STT not configured', fallback: 'WEB_SPEECH_API' }, 503);
+    }
+    const body = await c.req.parseBody().catch(() => null);
+    const audio = body?.audio;
+    if (!(audio instanceof File)) {
+      return c.json({ error: 'Missing audio file field' }, 400);
+    }
+    if (audio.size > 10 * 1024 * 1024) {
+      return c.json({ error: 'Audio file exceeds 10 MB limit' }, 400);
+    }
+    try {
+      const result = await aiRouter.transcribeAudio(audio);
+      return c.json(result);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Transcription failed', fallback: 'WEB_SPEECH_API' },
+        502,
+      );
+    }
+  });
+
+  app.post('/api/ai/speak', requireAuth(env), async (c) => {
+    if (!aiRouter.isConfigured) {
+      return c.json({ error: 'Cloud TTS not configured', fallback: 'SPEECH_SYNTHESIS' }, 503);
+    }
+    const parsed = z
+      .object({ text: z.string().min(1).max(1000) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'text must be 1–1000 characters' }, 400);
+    }
+    try {
+      const result = await aiRouter.synthesizeSpeech(parsed.data.text);
+      return new Response(result.audioBuffer, {
+        status: 200,
+        headers: {
+          'Content-Type': result.contentType,
+          'X-LLM-Model': result.modelUsed,
+        },
+      });
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : 'TTS failed', fallback: 'SPEECH_SYNTHESIS' },
+        502,
+      );
+    }
   });
 
   app.post('/api/ai/enrich', requireAuth(env), async (c) => {

@@ -45,6 +45,10 @@ const envSchema = z
     LLM_API_KEY: z.string().default(''),
     LLM_MODEL: z.string().min(1).default('openai/gpt-oss-120b'),
     LLM_FALLBACK_MODEL: z.string().default('openai/gpt-oss-20b'),
+    LLM_STT_MODEL: z.string().min(1).default('whisper-large-v3-turbo'),
+    LLM_STT_FALLBACK_MODEL: z.string().default('whisper-large-v3'),
+    LLM_TTS_MODEL: z.string().min(1).default('canopylabs/orpheus-v1-english'),
+    LLM_TTS_VOICE: z.string().min(1).default('tara'),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
   })
   .superRefine((data, ctx) => {

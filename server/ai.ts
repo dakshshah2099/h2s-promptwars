@@ -460,4 +460,86 @@ export class AiRouterService {
       mode: 'FALLBACK',
     };
   }
+
+  private async requestAudioTranscription(audioFile: File, model: string): Promise<string> {
+    const base = this.env.LLM_BASE_URL.replace(/\/+$/, '');
+    const form = new FormData();
+    form.append('file', audioFile, audioFile.name || 'voice.webm');
+    form.append('model', model);
+    form.append('response_format', 'json');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.env.AI_TIMEOUT_MS);
+    try {
+      const res = await this.fetchImpl(`${base}/audio/transcriptions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.env.LLM_API_KEY}`,
+        },
+        body: form,
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`STT HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as { text?: string };
+      return (data.text ?? '').trim();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async transcribeAudio(
+    audioFile: File,
+  ): Promise<{ text: string; modelUsed: string; mode: AiExecutionMode }> {
+    if (!this.isConfigured) {
+      throw new Error('AI_NOT_CONFIGURED');
+    }
+    try {
+      const text = await this.requestAudioTranscription(audioFile, this.env.LLM_STT_MODEL);
+      return { text, modelUsed: this.env.LLM_STT_MODEL, mode: 'LIVE' };
+    } catch (primaryErr) {
+      const fallback = this.env.LLM_STT_FALLBACK_MODEL.trim();
+      if (!fallback || fallback === this.env.LLM_STT_MODEL) {
+        throw primaryErr;
+      }
+      const text = await this.requestAudioTranscription(audioFile, fallback);
+      return { text, modelUsed: fallback, mode: 'LIVE' };
+    }
+  }
+
+  async synthesizeSpeech(
+    text: string,
+  ): Promise<{ audioBuffer: ArrayBuffer; contentType: string; modelUsed: string }> {
+    if (!this.isConfigured) {
+      throw new Error('AI_NOT_CONFIGURED');
+    }
+    const base = this.env.LLM_BASE_URL.replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.env.AI_TIMEOUT_MS);
+    try {
+      const res = await this.fetchImpl(`${base}/audio/speech`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.env.LLM_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: this.env.LLM_TTS_MODEL,
+          input: text.slice(0, 1000),
+          voice: this.env.LLM_TTS_VOICE,
+          response_format: 'wav',
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`TTS HTTP ${res.status}`);
+      }
+      const audioBuffer = await res.arrayBuffer();
+      const contentType = res.headers.get('content-type') ?? 'audio/wav';
+      return { audioBuffer, contentType, modelUsed: this.env.LLM_TTS_MODEL };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }

@@ -44,6 +44,39 @@ function buildDashboard(store: Store) {
   };
 }
 
+export function describeCopilotCommand(
+  command: CopilotCommand | undefined,
+  snapshot: IntelligenceSnapshot,
+): string | null {
+  if (!command || command.type === 'NONE') return null;
+  if (command.type === 'STEP_SIMULATION') {
+    return `Advance simulation clock +${command.days}d (to Day ${snapshot.currentSimDay + command.days})`;
+  }
+  if (command.type === 'LOAD_SCENARIO') {
+    return `Switch active scenario to ${command.scenarioId}`;
+  }
+  if (command.type === 'RESET_SCENARIO') {
+    return 'Reset active scenario to Day 0 baseline';
+  }
+  if (command.type === 'INJECT_SHOCK') {
+    return `Inject ${command.shockType} disruption shock`;
+  }
+  if (command.type === 'DECIDE_TRANSFER') {
+    const prop =
+      snapshot.proposals.find((p) => p.id === command.proposalId) ?? snapshot.proposals[0];
+    if (!prop) return `${command.action} transfer proposal`;
+    const qty = command.action === 'MODIFY' ? (command.quantity ?? prop.quantity) : prop.quantity;
+    return `${command.action} transfer: ${qty}u ${prop.medicineName} (${prop.fromFacilityName} → ${prop.toFacilityName})`;
+  }
+  if (command.type === 'APPROVE_PROCUREMENT') {
+    const rec =
+      snapshot.procurement.find((r) => r.id === command.recommendationId) ?? snapshot.procurement[0];
+    if (!rec) return 'Approve procurement order';
+    return `Approve PO: ${rec.recommendedOrderQty}u ${rec.medicineName} for ${rec.facilityName}`;
+  }
+  return null;
+}
+
 export function executeCopilotCommand(
   command: CopilotCommand | undefined,
   store: Store,
