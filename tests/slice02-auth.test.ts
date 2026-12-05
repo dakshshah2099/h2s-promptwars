@@ -7,16 +7,19 @@ import { initStore } from '../server/store.js';
 import { createApp } from '../server/app.js';
 
 const tempDirs: string[] = [];
+const openStores: Array<{ close?: () => void }> = [];
 
 function setupTestApp() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-s02-'));
   tempDirs.push(dir);
-  const env = parseEnv({ DATA_FILE_PATH: path.join(dir, 'store.json') });
+  const env = parseEnv({ DATA_FILE_PATH: path.join(dir, 'medpulse.db') });
   const store = initStore(env);
+  openStores.push(store);
   return createApp(env, store);
 }
 
 afterEach(() => {
+  for (const s of openStores.splice(0)) s.close?.();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }

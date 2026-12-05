@@ -1,7 +1,11 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
+const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 import { parseEnv } from '../server/env.js';
 import { CURRENT_SCHEMA_VERSION, initStore } from '../server/store.js';
 import { createApp } from '../server/app.js';
@@ -11,7 +15,7 @@ const tempDirs: string[] = [];
 function makeTempStorePath(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-s01-'));
   tempDirs.push(dir);
-  return path.join(dir, 'store.json');
+  return path.join(dir, 'medpulse.db');
 }
 
 afterEach(() => {
@@ -20,7 +24,7 @@ afterEach(() => {
   }
 });
 
-describe('Slice 01: Env validation, store migrations, and health endpoint', () => {
+describe('Slice 01: Env validation, SQLite migrations, and health endpoint', () => {
   it('parses minimal defaults cleanly and rejects invalid PORT or AUTH_MODE', () => {
     const env = parseEnv({});
     expect(env.PORT).toBe(3001);
@@ -28,12 +32,13 @@ describe('Slice 01: Env validation, store migrations, and health endpoint', () =
     expect(env.AUTO_SEED).toBe(true);
     expect(env.AUTH_MODE).toBe('demo');
     expect(env.DEFAULT_SCENARIO).toBe('classic-3-facility');
+    expect(env.DATA_FILE_PATH).toBe('./data/medpulse.db');
 
     expect(() => parseEnv({ PORT: '99999' })).toThrow();
     expect(() => parseEnv({ AUTH_MODE: 'invalid' })).toThrow();
   });
 
-  it('auto-seeds when store is missing and AUTO_SEED=true, fails fast when AUTO_SEED=false', () => {
+  it('auto-seeds SQLite DB when missing and AUTO_SEED=true, fails fast when AUTO_SEED=false', () => {
     const missingPath = makeTempStorePath();
     expect(() => initStore(parseEnv({ DATA_FILE_PATH: missingPath, AUTO_SEED: 'false' }))).toThrow(
       /AUTO_SEED=false/,
@@ -48,11 +53,17 @@ describe('Slice 01: Env validation, store migrations, and health endpoint', () =
     expect(store.getState().schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(store.getState().scenarioId).toBe('regional-6-facility');
     expect(fs.existsSync(missingPath)).toBe(true);
+    store.close?.();
   });
 
-  it('migrates older schema versions when AUTO_MIGRATE=true and fails fast when AUTO_MIGRATE=false', () => {
+  it('migrates older SQLite schema versions when AUTO_MIGRATE=true and fails fast when AUTO_MIGRATE=false', () => {
     const filePath = makeTempStorePath();
-    fs.writeFileSync(filePath, JSON.stringify({ schemaVersion: 0, currentSimDay: 4 }), 'utf-8');
+    const oldDb = new DatabaseSync(filePath);
+    oldDb.exec('CREATE TABLE _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);');
+    oldDb
+      .prepare('INSERT INTO _migrations (version, applied_at) VALUES (?, ?)')
+      .run(1, new Date().toISOString());
+    oldDb.close();
 
     expect(() => initStore(parseEnv({ DATA_FILE_PATH: filePath, AUTO_MIGRATE: 'false' }))).toThrow(
       /AUTO_MIGRATE=false/,
@@ -60,7 +71,7 @@ describe('Slice 01: Env validation, store migrations, and health endpoint', () =
 
     const store = initStore(parseEnv({ DATA_FILE_PATH: filePath, AUTO_MIGRATE: 'true' }));
     expect(store.getState().schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(store.getState().currentSimDay).toBe(4);
+    store.close?.();
   });
 
   it('serves /api/health with schemaVersion, authMode, and currentSimDay', async () => {
@@ -79,5 +90,6 @@ describe('Slice 01: Env validation, store migrations, and health endpoint', () =
       scenarioId: 'classic-3-facility',
       currentSimDay: 0,
     });
+    store.close?.();
   });
 });

@@ -9,8 +9,10 @@ import { initStore } from '../server/store.js';
 import { createApp } from '../server/app.js';
 
 const tempDirs: string[] = [];
+const openStores: Array<{ close?: () => void }> = [];
 
 afterEach(() => {
+  for (const s of openStores.splice(0)) s.close?.();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -38,8 +40,9 @@ describe('Slice 08: Intelligent Procurement Planning & Redistribution Netting', 
   it('approves PO into scheduledOrders and records PO_APPROVED audit entry', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-s08-'));
     tempDirs.push(dir);
-    const env = parseEnv({ DATA_FILE_PATH: path.join(dir, 'store.json') });
+    const env = parseEnv({ DATA_FILE_PATH: path.join(dir, 'medpulse.db') });
     const store = initStore(env);
+    openStores.push(store);
     const app = createApp(env, store);
 
     const loginRes = await app.request('/api/auth/demo-login', {

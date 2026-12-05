@@ -8,8 +8,10 @@ import { createApp } from '../server/app.js';
 import { SAMPLE_CSV_TEMPLATE } from '../src/engine/importExport.js';
 
 const tempDirs: string[] = [];
+const openStores: Array<{ close?: () => void }> = [];
 
 afterEach(() => {
+  for (const s of openStores.splice(0)) s.close?.();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -19,8 +21,10 @@ describe('Slice 11: Flat CSV & Hierarchical JSON Import/Export', () => {
   it('exports CSV and re-imports it cleanly in replace and upsert modes with Zod row errors', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-s11-'));
     tempDirs.push(dir);
-    const env = parseEnv({ DATA_FILE_PATH: path.join(dir, 'store.json') });
-    const app = createApp(env, initStore(env));
+    const env = parseEnv({ DATA_FILE_PATH: path.join(dir, 'medpulse.db') });
+    const store = initStore(env);
+    openStores.push(store);
+    const app = createApp(env, store);
 
     const loginRes = await app.request('/api/auth/demo-login', {
       method: 'POST',

@@ -10,7 +10,7 @@ const envSchema = z
   .object({
     PORT: z.coerce.number().int().min(1).max(65535).default(3001),
     APP_URL: z.string().url().default('http://localhost:5173'),
-    DATA_FILE_PATH: z.string().min(1).default('./data/store.json'),
+    DATA_FILE_PATH: z.string().min(1).default('./data/medpulse.db'),
     AUTO_MIGRATE: boolFromEnv(true),
     AUTO_SEED: boolFromEnv(true),
     DEFAULT_SCENARIO: z

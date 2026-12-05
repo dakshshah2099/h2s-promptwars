@@ -9,6 +9,7 @@ import { createApp } from '../server/app.js';
 import { sendGoogleSmtpMail } from '../server/prodAuth.js';
 
 const tempDirs: string[] = [];
+const openStores: Array<{ close?: () => void }> = [];
 
 function prodEnvMap(storePath: string): Record<string, string> {
   return {
@@ -30,6 +31,7 @@ function prodEnvMap(storePath: string): Record<string, string> {
 }
 
 afterEach(() => {
+  for (const s of openStores.splice(0)) s.close?.();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -105,8 +107,9 @@ describe('Slice 12: Prod Auth (SMTP OTP, Google OAuth & Allowlist Mapping)', () 
   it('disables demo login endpoints in prod mode and verifies SMTP OTP with lockout', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-s12-'));
     tempDirs.push(dir);
-    const env = parseEnv(prodEnvMap(path.join(dir, 'store.json')));
+    const env = parseEnv(prodEnvMap(path.join(dir, 'medpulse.db')));
     const store = initStore(env);
+    openStores.push(store);
 
     let sentCode = '';
     const app = createApp(env, store, {
@@ -153,8 +156,9 @@ describe('Slice 12: Prod Auth (SMTP OTP, Google OAuth & Allowlist Mapping)', () 
   it('verifies Google OAuth state cookie and maps allowlist/default roles', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-s12g-'));
     tempDirs.push(dir);
-    const env = parseEnv(prodEnvMap(path.join(dir, 'store.json')));
+    const env = parseEnv(prodEnvMap(path.join(dir, 'medpulse.db')));
     const store = initStore(env);
+    openStores.push(store);
 
     const app = createApp(env, store, {
       fetchImpl: (async (url: string | URL | Request) => {
