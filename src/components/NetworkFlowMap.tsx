@@ -375,18 +375,6 @@ export function NetworkFlowMap({
             <g
               transform={`translate(${fitCx} ${fitCy}) scale(${zoom}) translate(${-fitCx + pan.x} ${-fitCy + pan.y})`}
             >
-              {[90, 160, 230, 310, 390].map((r) => (
-                <ellipse
-                  key={r}
-                  cx={cx + 24}
-                  cy={cy - 8}
-                  rx={r * 1.45}
-                  ry={r * 0.78}
-                  fill="none"
-                  stroke="#EAE4D8"
-                  strokeWidth="1"
-                />
-              ))}
               {[-240, -100, 40, 180, 320, 460, 600, 740, 880].map((x) => (
                 <line
                   key={x}
