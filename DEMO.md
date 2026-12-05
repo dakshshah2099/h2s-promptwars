@@ -35,7 +35,7 @@ Open `http://localhost:5173`.
 
 Set `AUTH_MODE=prod` and configure all required variables in `.env` (see `.env.example`):
 - `SESSION_SECRET` (custom, >= 16 characters)
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `OTP_TTL_SECONDS`
+- Google SMTP with App Password: `SMTP_USER`, `SMTP_PASS` (defaults to `smtp.gmail.com:465` TLS; optional `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, `OTP_TTL_SECONDS`)
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`
 - `PROD_DIRECTOR_EMAILS`, `PROD_OFFICER_EMAILS`, `PROD_DEFAULT_ROLE`
 - `AUTO_MIGRATE=true|false`, `AUTO_SEED=true|false`

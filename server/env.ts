@@ -23,9 +23,9 @@ const envSchema = z
       .default('dev-local-session-secret-change-in-production'),
 
     // Prod auth vars (validated strictly only when AUTH_MODE=prod)
-    SMTP_HOST: z.string().optional(),
-    SMTP_PORT: z.coerce.number().int().positive().optional(),
-    SMTP_SECURE: boolFromEnv(false),
+    SMTP_HOST: z.string().default('smtp.gmail.com'),
+    SMTP_PORT: z.coerce.number().int().positive().default(465),
+    SMTP_SECURE: boolFromEnv(true),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
     SMTP_FROM: z.string().optional(),
@@ -54,11 +54,8 @@ const envSchema = z
     }
 
     const requiredProdKeys: Array<keyof typeof data> = [
-      'SMTP_HOST',
-      'SMTP_PORT',
       'SMTP_USER',
       'SMTP_PASS',
-      'SMTP_FROM',
       'GOOGLE_CLIENT_ID',
       'GOOGLE_CLIENT_SECRET',
       'GOOGLE_REDIRECT_URI',

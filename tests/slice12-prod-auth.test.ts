@@ -1,10 +1,12 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseEnv } from '../server/env.js';
 import { initStore } from '../server/store.js';
 import { createApp } from '../server/app.js';
+import { sendGoogleSmtpMail } from '../server/prodAuth.js';
 
 const tempDirs: string[] = [];
 
@@ -35,7 +37,69 @@ afterEach(() => {
 
 describe('Slice 12: Prod Auth (SMTP OTP, Google OAuth & Allowlist Mapping)', () => {
   it('fails fast on startup if AUTH_MODE=prod is missing SMTP, Google, or custom SESSION_SECRET', () => {
-    expect(() => parseEnv({ AUTH_MODE: 'prod' })).toThrow(/SESSION_SECRET|SMTP_HOST/);
+    expect(() => parseEnv({ AUTH_MODE: 'prod' })).toThrow(/SESSION_SECRET|SMTP_USER/);
+  });
+
+  it('sends OTP via direct SMTP AUTH LOGIN protocol over socket', async () => {
+    const receivedCommands: string[] = [];
+    const server = net.createServer((socket) => {
+      socket.write('220 smtp.gmail.com ESMTP ready\r\n');
+      let inData = false;
+      let buf = '';
+      socket.on('data', (chunk) => {
+        buf += chunk.toString('utf-8');
+        const lines = buf.split('\r\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          receivedCommands.push(line);
+          if (inData) {
+            if (line === '.') {
+              inData = false;
+              socket.write('250 2.0.0 OK\r\n');
+            }
+          } else if (line.startsWith('EHLO')) {
+            socket.write('250-smtp.gmail.com\r\n250 AUTH LOGIN\r\n');
+          } else if (line === 'AUTH LOGIN') {
+            socket.write('334 VXNlcm5hbWU6\r\n');
+          } else if (line === Buffer.from('sender@gmail.com').toString('base64')) {
+            socket.write('334 UGFzc3dvcmQ6\r\n');
+          } else if (line === Buffer.from('app-pass-16chars').toString('base64')) {
+            socket.write('235 2.7.0 Accepted\r\n');
+          } else if (line.startsWith('MAIL FROM:') || line.startsWith('RCPT TO:')) {
+            socket.write('250 2.1.0 OK\r\n');
+          } else if (line === 'DATA') {
+            inData = true;
+            socket.write('354 End data with <CR><LF>.<CR><LF>\r\n');
+          } else if (line === 'QUIT') {
+            socket.write('221 2.0.0 Bye\r\n');
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as net.AddressInfo;
+
+    try {
+      await sendGoogleSmtpMail({
+        host: '127.0.0.1',
+        port: addr.port,
+        secure: false,
+        user: 'sender@gmail.com',
+        pass: 'app-pass-16chars',
+        from: 'MedPulse AI <sender@gmail.com>',
+        to: 'dir@hospital.org',
+        subject: 'MedPulse AI Verification Code',
+        body: 'Your code is 654321',
+      });
+    } finally {
+      server.close();
+    }
+
+    expect(receivedCommands).toContain('AUTH LOGIN');
+    expect(receivedCommands).toContain('MAIL FROM:<sender@gmail.com>');
+    expect(receivedCommands).toContain('RCPT TO:<dir@hospital.org>');
+    expect(receivedCommands).toContain('Your code is 654321');
   });
 
   it('disables demo login endpoints in prod mode and verifies SMTP OTP with lockout', async () => {
