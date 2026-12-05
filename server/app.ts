@@ -10,6 +10,7 @@ import { exportDatasetCsv, parseAndApplyImport } from '../src/engine/importExpor
 import { createClassicPreset } from '../src/data/classicPreset.js';
 import { createRegionalPreset } from '../src/data/regionalPreset.js';
 import { appendAuditEntry } from './audit.js';
+import { AiRouterService } from './ai.js';
 import type { AppEnv } from './env.js';
 import type { Store } from './store.js';
 import {
@@ -78,8 +79,13 @@ const importSchema = z.object({
   content: z.string().min(1),
 });
 
-export function createApp(env: AppEnv, store: Store, prodDeps: ProdAuthDeps = {}): Hono {
+export function createApp(
+  env: AppEnv,
+  store: Store,
+  prodDeps: ProdAuthDeps & { aiFetchImpl?: typeof fetch } = {},
+): Hono {
   const app = new Hono();
+  const aiRouter = new AiRouterService(env, prodDeps.aiFetchImpl);
   const otpManager =
     env.AUTH_MODE === 'prod'
       ? new OtpManager(env, prodDeps.sendOtpMail ?? createDefaultMailer(env))
@@ -94,6 +100,8 @@ export function createApp(env: AppEnv, store: Store, prodDeps: ProdAuthDeps = {}
       defaultScenario: env.DEFAULT_SCENARIO,
       scenarioId: state.scenarioId,
       currentSimDay: state.currentSimDay,
+      aiConfigured: aiRouter.isConfigured,
+      llmModel: env.LLM_MODEL,
     });
   });
 
@@ -1458,6 +1466,59 @@ export function createApp(env: AppEnv, store: Store, prodDeps: ProdAuthDeps = {}
     (c) => {
       const user = c.get('user');
       return c.json({ authorized: true, actor: user });
+    },
+  );
+
+  app.post('/api/ai/copilot', requireAuth(env), async (c) => {
+    const parsed = z
+      .object({ question: z.string().min(2).max(500) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Question must be 2–500 characters' }, 400);
+    }
+    const state = store.getState();
+    const snapshot = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    const result = await aiRouter.askSupplyCopilot(parsed.data.question, snapshot, state.dataset);
+    return c.json(result);
+  });
+
+  app.post('/api/ai/enrich', requireAuth(env), async (c) => {
+    const state = store.getState();
+    const snapshot = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    const result = await aiRouter.enrichIntelligenceWithAi(snapshot);
+    return c.json(result);
+  });
+
+  app.post(
+    '/api/ai/memo',
+    requireAuth(env),
+    requireRole(['DIRECTOR', 'OFFICER']),
+    async (c) => {
+      const parsed = z
+        .object({ proposalId: z.string().optional() })
+        .safeParse(await c.req.json().catch(() => ({})));
+      const state = store.getState();
+      const snapshot = analyzeCoreIntelligence(
+        state.dataset,
+        state.inTransit,
+        state.rejectedPairs,
+        state.scheduledOrders,
+      );
+      const memo = await aiRouter.draftExecutiveMemo(
+        snapshot,
+        parsed.success ? parsed.data.proposalId : undefined,
+      );
+      return c.json(memo);
     },
   );
 

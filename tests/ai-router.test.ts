@@ -1,0 +1,200 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseEnv } from '../server/env.js';
+import { initStore } from '../server/store.js';
+import { createApp } from '../server/app.js';
+
+const tempDirs: string[] = [];
+const openStores: Array<{ close?: () => void }> = [];
+
+function setupTestApp(
+  envOverrides: Record<string, string | undefined> = {},
+  aiFetchImpl?: typeof fetch,
+) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-ai-'));
+  tempDirs.push(dir);
+  const env = parseEnv({
+    DATA_FILE_PATH: path.join(dir, 'medpulse.db'),
+    ...envOverrides,
+  });
+  const store = initStore(env);
+  openStores.push(store);
+  return createApp(env, store, aiFetchImpl ? { aiFetchImpl } : {});
+}
+
+async function loginAs(
+  app: ReturnType<typeof createApp>,
+  role: 'DIRECTOR' | 'OFFICER' | 'PHARMACIST',
+): Promise<string> {
+  const res = await app.request('/api/auth/demo-login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  expect(res.status).toBe(200);
+  return res.headers.get('set-cookie')!.split(';')[0]!;
+}
+
+afterEach(() => {
+  for (const s of openStores.splice(0)) s.close?.();
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('AI Multi-Provider Router & Endpoints', () => {
+  it('uses deterministic FALLBACK when LLM_API_KEY is unset', async () => {
+    const app = setupTestApp();
+    const healthRes = await app.request('/api/health');
+    expect(healthRes.status).toBe(200);
+    const health = (await healthRes.json()) as { aiConfigured: boolean; llmModel: string };
+    expect(health.aiConfigured).toBe(false);
+
+    const cookie = await loginAs(app, 'DIRECTOR');
+
+    const copilotRes = await app.request('/api/ai/copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ question: 'Which facility runs out first?' }),
+    });
+    expect(copilotRes.status).toBe(200);
+    const copilot = (await copilotRes.json()) as {
+      mode: string;
+      modelUsed: string;
+      answer: string;
+      citedFacilities: string[];
+    };
+    expect(copilot.mode).toBe('FALLBACK');
+    expect(copilot.modelUsed).toBe('deterministic-fallback');
+    expect(copilot.answer).toContain('Facility A');
+
+    const enrichRes = await app.request('/api/ai/enrich', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+    });
+    expect(enrichRes.status).toBe(200);
+    const enrich = (await enrichRes.json()) as {
+      mode: string;
+      briefings: Array<{ id: string }>;
+    };
+    expect(enrich.mode).toBe('FALLBACK');
+    expect(enrich.briefings.length).toBeGreaterThan(0);
+
+    const memoRes = await app.request('/api/ai/memo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({}),
+    });
+    expect(memoRes.status).toBe(200);
+    const memo = (await memoRes.json()) as { mode: string; markdown: string };
+    expect(memo.mode).toBe('FALLBACK');
+    expect(memo.markdown).toContain('# Supply Intelligence Authorization Memo');
+  });
+
+  it('calls OpenAI-compatible /chat/completions and fails over to LLM_FALLBACK_MODEL on 500', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    answer: 'Facility A faces a critical shortage of Medicine X; transfer from Facility B.',
+                    citedFacilities: ['Facility A', 'Facility B'],
+                    citedBatches: ['B-X-01'],
+                    suggestedAction: 'Approve Facility B -> Facility A transfer.',
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('Primary model overloaded', { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    answer: 'Fallback model confirms Facility A shortage of Medicine X.',
+                    citedFacilities: ['Facility A'],
+                    citedBatches: ['B-X-01'],
+                    suggestedAction: 'Dispatch Batch B-X-01.',
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+    const app = setupTestApp(
+      {
+        AI_ENABLED: 'true',
+        LLM_BASE_URL: 'http://litellm.local:4000/v1',
+        LLM_API_KEY: 'test-key',
+        LLM_MODEL: 'openai/gpt-4o-mini',
+        LLM_FALLBACK_MODEL: 'gemini/gemini-2.5-flash',
+      },
+      fetchMock,
+    );
+
+    const healthRes = await app.request('/api/health');
+    const health = (await healthRes.json()) as { aiConfigured: boolean; llmModel: string };
+    expect(health.aiConfigured).toBe(true);
+    expect(health.llmModel).toBe('openai/gpt-4o-mini');
+
+    const cookie = await loginAs(app, 'OFFICER');
+
+    const firstRes = await app.request('/api/ai/copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ question: 'Why is Medicine X critical?' }),
+    });
+    expect(firstRes.status).toBe(200);
+    const first = (await firstRes.json()) as {
+      mode: string;
+      modelUsed: string;
+      citedFacilities: string[];
+      citedBatches: string[];
+    };
+    expect(first.mode).toBe('LIVE');
+    expect(first.modelUsed).toBe('openai/gpt-4o-mini');
+    expect(first.citedFacilities).toContain('Facility A');
+    expect(first.citedBatches).toContain('B-X-01');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [reqUrl, reqInit] = fetchMock.mock.calls[0]!;
+    expect(reqUrl).toBe('http://litellm.local:4000/v1/chat/completions');
+    expect((reqInit?.headers as Record<string, string>).Authorization).toBe('Bearer test-key');
+
+    const secondRes = await app.request('/api/ai/copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ question: 'Test failover routing' }),
+    });
+    expect(secondRes.status).toBe(200);
+    const second = (await secondRes.json()) as { mode: string; modelUsed: string };
+    expect(second.mode).toBe('LIVE');
+    expect(second.modelUsed).toBe('gemini/gemini-2.5-flash');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('enforces RBAC: PHARMACIST receives 403 on POST /api/ai/memo', async () => {
+    const app = setupTestApp();
+    const pharmCookie = await loginAs(app, 'PHARMACIST');
+    const res = await app.request('/api/ai/memo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: pharmCookie },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(403);
+  });
+});

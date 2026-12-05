@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowRight, Check, CheckCircle2, Pencil, Truck, X } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, FileText, Pencil, Truck, X } from 'lucide-react';
 import type { InTransitShipment, OperatorRole, TransferProposal } from '../engine/types.js';
 
 interface RedistributionTabProps {
@@ -26,6 +26,38 @@ export function RedistributionTab({
   const [editQty, setEditQty] = useState<number>(1);
   const [modalError, setModalError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const [memo, setMemo] = useState<{
+    title: string;
+    markdown: string;
+    mode: string;
+    modelUsed: string;
+  } | null>(null);
+  const [memoBusy, setMemoBusy] = useState(false);
+  const memoDialogRef = useRef<HTMLDialogElement>(null);
+
+  async function openMemo(proposalId?: string) {
+    setMemoBusy(true);
+    try {
+      const res = await fetch('/api/ai/memo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proposalId }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          title: string;
+          markdown: string;
+          mode: string;
+          modelUsed: string;
+        };
+        setMemo(data);
+        memoDialogRef.current?.showModal();
+      }
+    } finally {
+      setMemoBusy(false);
+    }
+  }
 
   async function handleQuickAction(proposalId: string, action: 'APPROVE' | 'REJECT') {
     setActionError(null);
@@ -149,6 +181,15 @@ export function RedistributionTab({
                       )}
                     </div>
 
+                    <button
+                      type="button"
+                      disabled={!canMutate || memoBusy}
+                      onClick={() => void openMemo(p.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#7B2CBF] hover:bg-[#F5EEFC] disabled:opacity-45"
+                    >
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                      AI Memo
+                    </button>
                     <button
                       type="button"
                       disabled={!canMutate || busyId === p.id}
@@ -289,6 +330,47 @@ export function RedistributionTab({
               </button>
             </div>
           </form>
+        )}
+      </dialog>
+
+      <dialog
+        ref={memoDialogRef}
+        aria-labelledby="ai-memo-title"
+        className="m-auto w-full max-w-xl rounded-2xl border border-[#D4CBBC] bg-white p-6 text-[#1C1917]"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <h1 id="ai-memo-title" className="text-base font-bold text-[#1C1917]">
+            {memo?.title ?? 'Executive Authorization Memo'}
+          </h1>
+          <form method="dialog">
+            <button
+              type="submit"
+              aria-label="Close memo modal"
+              className="rounded-lg border border-[#D4CBBC] p-1.5 text-[#57534E] hover:bg-[#F4F1EA]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </form>
+        </div>
+
+        {memo && (
+          <div className="mt-4 space-y-3 text-xs">
+            <div className="font-mono-code text-[11px] text-[#8C5A2B]">
+              {memo.mode} · {memo.modelUsed}
+            </div>
+            <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-[#E5DFD3] bg-[#FBFBF9] p-4 font-sans text-xs text-[#1C1917]">
+              {memo.markdown}
+            </pre>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void navigator.clipboard?.writeText(memo.markdown)}
+                className="rounded-lg bg-[#7B2CBF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6B21A8]"
+              >
+                Copy Markdown
+              </button>
+            </div>
+          </div>
         )}
       </dialog>
     </div>

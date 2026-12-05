@@ -1,0 +1,384 @@
+import { z } from 'zod';
+import type { IntelligenceSnapshot, NetworkDataset } from '../src/engine/types.js';
+import type { AppEnv } from './env.js';
+
+export type AiExecutionMode = 'LIVE' | 'FALLBACK';
+
+export interface CopilotResponse {
+  answer: string;
+  citedFacilities: string[];
+  citedBatches: string[];
+  suggestedAction: string;
+  modelUsed: string;
+  mode: AiExecutionMode;
+}
+
+export interface EnrichResponse {
+  briefings: IntelligenceSnapshot['briefings'];
+  proposalNotes: Array<{ proposalId: string; narrative: string }>;
+  modelUsed: string;
+  mode: AiExecutionMode;
+}
+
+export interface MemoResponse {
+  title: string;
+  markdown: string;
+  modelUsed: string;
+  mode: AiExecutionMode;
+}
+
+const copilotJsonSchema = z.object({
+  answer: z.string().min(1),
+  citedFacilities: z.array(z.string()).default([]),
+  citedBatches: z.array(z.string()).default([]),
+  suggestedAction: z.string().default('Review Redistribution tab to act on top proposals.'),
+});
+
+const enrichJsonSchema = z.object({
+  briefings: z
+    .array(
+      z.object({
+        id: z.string(),
+        rootCause: z.string().min(1),
+        recommendedAction: z.string().min(1),
+        counterfactual: z.string().min(1),
+      }),
+    )
+    .default([]),
+  proposalNotes: z
+    .array(
+      z.object({
+        proposalId: z.string(),
+        narrative: z.string().min(1),
+      }),
+    )
+    .default([]),
+});
+
+interface ChatMessage {
+  role: 'system' | 'user';
+  content: string;
+}
+
+function buildCompactContext(snapshot: IntelligenceSnapshot, dataset?: NetworkDataset): string {
+  return JSON.stringify({
+    currentSimDay: snapshot.currentSimDay,
+    kpis: snapshot.kpis,
+    criticalOrWarningForecasts: snapshot.forecasts
+      .filter((f) => f.riskLevel === 'CRITICAL' || f.riskLevel === 'WARNING')
+      .slice(0, 12)
+      .map((f) => ({
+        facility: f.facilityName,
+        medicine: f.medicineName,
+        onHand: f.onHandStock,
+        usable: f.usableStock,
+        demandPerDay: f.avgDailyDemand,
+        trendPct: f.trendPct,
+        daysOfSupply: f.daysOfSupply,
+        riskLevel: f.riskLevel,
+      })),
+    expiryRisks: snapshot.expiryRisks.slice(0, 10).map((e) => ({
+      batchId: e.batchId,
+      facility: e.facilityName,
+      medicine: e.medicineName,
+      atRiskUnits: e.atRiskUnits,
+      daysRemaining: e.daysRemaining,
+      wasteValue: e.wasteValue,
+    })),
+    proposals: snapshot.proposals.slice(0, 10).map((p) => ({
+      id: p.id,
+      from: p.fromFacilityName,
+      to: p.toFacilityName,
+      medicine: p.medicineName,
+      batchId: p.batchId,
+      quantity: p.quantity,
+      transitDays: p.transitDays,
+      wasteUnitsRescued: p.wasteUnitsRescued,
+      recipientPreDays: p.recipientPreDays,
+      recipientPostDays: p.recipientPostDays,
+      donorPostDays: p.donorPostDays,
+    })),
+    procurement: snapshot.procurement.slice(0, 8).map((po) => ({
+      facility: po.facilityName,
+      medicine: po.medicineName,
+      orderQty: po.recommendedOrderQty,
+      offsetSaved: po.offsetByRedistributionUnits,
+      urgency: po.urgency,
+      leadTimeDays: po.leadTimeDays,
+    })),
+    facilityCount: dataset?.facilities.length,
+  });
+}
+
+function stripJsonFences(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/, '');
+}
+
+export class AiRouterService {
+  constructor(
+    private readonly env: AppEnv,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  get isConfigured(): boolean {
+    return this.env.AI_ENABLED && this.env.LLM_API_KEY.trim().length > 0;
+  }
+
+  private async requestModel(
+    model: string,
+    messages: ChatMessage[],
+    jsonMode: boolean,
+  ): Promise<string> {
+    const base = this.env.LLM_BASE_URL.replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.env.AI_TIMEOUT_MS);
+
+    try {
+      const res = await this.fetchImpl(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.env.LLM_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0.2,
+          ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        throw new Error(`LLM router HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = data.choices?.[0]?.message?.content;
+      if (!content) throw new Error('LLM router returned empty content');
+      return content;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async callWithFailover(
+    messages: ChatMessage[],
+    jsonMode: boolean,
+  ): Promise<{ content: string; modelUsed: string }> {
+    try {
+      const content = await this.requestModel(this.env.LLM_MODEL, messages, jsonMode);
+      return { content, modelUsed: this.env.LLM_MODEL };
+    } catch (primaryErr) {
+      const fallback = this.env.LLM_FALLBACK_MODEL.trim();
+      if (!fallback || fallback === this.env.LLM_MODEL) {
+        throw primaryErr;
+      }
+      const content = await this.requestModel(fallback, messages, jsonMode);
+      return { content, modelUsed: fallback };
+    }
+  }
+
+  async askSupplyCopilot(
+    question: string,
+    snapshot: IntelligenceSnapshot,
+    dataset: NetworkDataset,
+  ): Promise<CopilotResponse> {
+    if (this.isConfigured) {
+      try {
+        const context = buildCompactContext(snapshot, dataset);
+        const { content, modelUsed } = await this.callWithFailover(
+          [
+            {
+              role: 'system',
+              content:
+                'You are MedPulse AI Supply Copilot. Answer strictly using ONLY the supplied JSON supply-chain telemetry. Never invent stock quantities, batch IDs, or facilities. Return valid JSON matching: {"answer": string, "citedFacilities": string[], "citedBatches": string[], "suggestedAction": string}.',
+            },
+            {
+              role: 'user',
+              content: `Telemetry:\n${context}\n\nOperator Question: ${question}`,
+            },
+          ],
+          true,
+        );
+        const parsed = copilotJsonSchema.parse(JSON.parse(stripJsonFences(content)));
+        return { ...parsed, modelUsed, mode: 'LIVE' };
+      } catch {
+        // Fall through to deterministic grounded answer
+      }
+    }
+
+    const q = question.toLowerCase();
+    const topCritical = snapshot.forecasts.find((f) => f.riskLevel === 'CRITICAL');
+    const topExpiry = snapshot.expiryRisks.find((e) => e.atRiskUnits > 0);
+    const topProp = snapshot.proposals[0];
+
+    const parts: string[] = [];
+    const citedFacilities = new Set<string>();
+    const citedBatches = new Set<string>();
+
+    if (q.includes('expir') || q.includes('waste')) {
+      if (topExpiry) {
+        parts.push(
+          `${topExpiry.facilityName} holds ${topExpiry.atRiskUnits} At-Risk units of ${topExpiry.medicineName} in Batch ${topExpiry.batchId} (${topExpiry.daysRemaining}d remaining, $${topExpiry.wasteValue} exposure).`,
+        );
+        citedFacilities.add(topExpiry.facilityName);
+        citedBatches.add(topExpiry.batchId);
+      }
+    }
+    if (topCritical) {
+      parts.push(
+        `${topCritical.facilityName} faces a CRITICAL ${topCritical.medicineName} shortage in ${topCritical.daysOfSupply} days (${topCritical.onHandStock}u on-hand vs ${topCritical.avgDailyDemand}/day demand).`,
+      );
+      citedFacilities.add(topCritical.facilityName);
+    }
+    if (topProp) {
+      parts.push(
+        `Recommended transfer: move ${topProp.quantity}u ${topProp.medicineName} (Batch ${topProp.batchId}) from ${topProp.fromFacilityName} to ${topProp.toFacilityName}, extending coverage to ${topProp.recipientPostDays}d.`,
+      );
+      citedFacilities.add(topProp.fromFacilityName);
+      citedFacilities.add(topProp.toFacilityName);
+      citedBatches.add(topProp.batchId);
+    }
+
+    return {
+      answer:
+        parts.join(' ') ||
+        `Network Day ${snapshot.currentSimDay} has ${snapshot.kpis.criticalStockouts} critical stockouts and ${snapshot.kpis.atRiskUnitsTotal} At-Risk expiry units.`,
+      citedFacilities: Array.from(citedFacilities),
+      citedBatches: Array.from(citedBatches),
+      suggestedAction: topProp
+        ? `Approve Transfer ${topProp.fromFacilityName} -> ${topProp.toFacilityName} (${topProp.quantity}u ${topProp.medicineName})`
+        : 'Monitor Inventory & Expiry tabs for changes.',
+      modelUsed: 'deterministic-fallback',
+      mode: 'FALLBACK',
+    };
+  }
+
+  async enrichIntelligenceWithAi(snapshot: IntelligenceSnapshot): Promise<EnrichResponse> {
+    if (this.isConfigured) {
+      try {
+        const context = buildCompactContext(snapshot);
+        const { content, modelUsed } = await this.callWithFailover(
+          [
+            {
+              role: 'system',
+              content:
+                'You are MedPulse AI Decision Intelligence. Rewrite each briefing rootCause, recommendedAction, and counterfactual and each proposal narrative into crisp clinical supply-chain prose using ONLY supplied numbers. Return JSON: {"briefings":[{"id":string,"rootCause":string,"recommendedAction":string,"counterfactual":string}],"proposalNotes":[{"proposalId":string,"narrative":string}]}.',
+            },
+            {
+              role: 'user',
+              content: `Snapshot:\n${context}\n\nBriefing IDs: ${snapshot.briefings.map((b) => b.id).join(', ')}`,
+            },
+          ],
+          true,
+        );
+        const parsed = enrichJsonSchema.parse(JSON.parse(stripJsonFences(content)));
+        const briefOverride = new Map(parsed.briefings.map((b) => [b.id, b]));
+        const enrichedBriefings = snapshot.briefings.map((b) => {
+          const ov = briefOverride.get(b.id);
+          return ov
+            ? {
+                ...b,
+                rootCause: ov.rootCause,
+                recommendedAction: ov.recommendedAction,
+                counterfactual: ov.counterfactual,
+              }
+            : b;
+        });
+        return {
+          briefings: enrichedBriefings,
+          proposalNotes: parsed.proposalNotes,
+          modelUsed,
+          mode: 'LIVE',
+        };
+      } catch {
+        // Fall through to deterministic briefings
+      }
+    }
+
+    return {
+      briefings: snapshot.briefings,
+      proposalNotes: snapshot.proposals.map((p) => ({
+        proposalId: p.id,
+        narrative: p.reasoning,
+      })),
+      modelUsed: 'deterministic-fallback',
+      mode: 'FALLBACK',
+    };
+  }
+
+  async draftExecutiveMemo(
+    snapshot: IntelligenceSnapshot,
+    proposalId?: string,
+  ): Promise<MemoResponse> {
+    const targetProposal = proposalId
+      ? snapshot.proposals.find((p) => p.id === proposalId)
+      : snapshot.proposals[0];
+
+    if (this.isConfigured) {
+      try {
+        const context = buildCompactContext(snapshot);
+        const { content, modelUsed } = await this.callWithFailover(
+          [
+            {
+              role: 'system',
+              content:
+                'Draft a concise clinical supply-chain authorization memo in Markdown for authorized personnel using ONLY the supplied telemetry. Include: Risk Summary, Recommended Transfer/Procurement Action, Constraints Verified, and Counterfactual Impact.',
+            },
+            {
+              role: 'user',
+              content: `Focus Proposal ID: ${targetProposal?.id ?? 'network-summary'}\n\nTelemetry:\n${context}`,
+            },
+          ],
+          false,
+        );
+        return {
+          title: targetProposal
+            ? `Transfer Authorization Memo: ${targetProposal.medicineName} (${targetProposal.fromFacilityName} → ${targetProposal.toFacilityName})`
+            : `Network Risk & Procurement Memo — Sim Day ${snapshot.currentSimDay}`,
+          markdown: content.trim(),
+          modelUsed,
+          mode: 'LIVE',
+        };
+      } catch {
+        // Fall through to deterministic memo
+      }
+    }
+
+    const lines = [
+      `# Supply Intelligence Authorization Memo (Sim Day ${snapshot.currentSimDay})`,
+      '',
+      `## Network Risk Summary`,
+      `- **Critical Stockouts:** ${snapshot.kpis.criticalStockouts}`,
+      `- **Warning Stockouts:** ${snapshot.kpis.warningStockouts}`,
+      `- **At-Risk Expiry Exposure:** ${snapshot.kpis.atRiskUnitsTotal} units ($${snapshot.kpis.atRiskValueTotal})`,
+      '',
+    ];
+
+    if (targetProposal) {
+      lines.push(
+        `## Recommended Transfer Authorization`,
+        `- **Corridor:** ${targetProposal.fromFacilityName} → ${targetProposal.toFacilityName}`,
+        `- **Medicine & Lot:** ${targetProposal.quantity} units of ${targetProposal.medicineName} (Batch \`${targetProposal.batchId}\`)`,
+        `- **Transit & Cost:** ${targetProposal.transitDays} day(s) · $${targetProposal.transportCost}`,
+        `- **Impact:** Extends recipient coverage from ${targetProposal.recipientPreDays}d to ${targetProposal.recipientPostDays}d while keeping donor at ${targetProposal.donorPostDays}d.`,
+        `- **Rationale:** ${targetProposal.reasoning}`,
+      );
+    }
+
+    return {
+      title: targetProposal
+        ? `Transfer Authorization Memo: ${targetProposal.medicineName}`
+        : `Network Risk Memo — Day ${snapshot.currentSimDay}`,
+      markdown: lines.join('\n'),
+      modelUsed: 'deterministic-fallback',
+      mode: 'FALLBACK',
+    };
+  }
+}

@@ -1,5 +1,7 @@
-import { AlertTriangle, CheckCircle2, Clock, Package } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, Package, Sparkles } from 'lucide-react';
 import type {
+  DecisionBriefing,
   Facility,
   InTransitShipment,
   IntelligenceSnapshot,
@@ -7,6 +9,7 @@ import type {
 } from '../engine/types.js';
 import { DepletionChart } from './DepletionChart.js';
 import { NetworkFlowMap } from './NetworkFlowMap.js';
+import { AiCopilotPanel } from './AiCopilotPanel.js';
 
 interface OverviewTabProps {
   intelligence: IntelligenceSnapshot;
@@ -15,6 +18,8 @@ interface OverviewTabProps {
   inTransit: InTransitShipment[];
   selectedChartKey: string;
   onSelectChartKey: (key: string) => void;
+  aiConfigured: boolean;
+  llmModel: string;
 }
 
 const SEVERITY_BADGE: Record<'CRITICAL' | 'WARNING' | 'INFO', string> = {
@@ -30,8 +35,32 @@ export function OverviewTab({
   inTransit,
   selectedChartKey,
   onSelectChartKey,
+  aiConfigured,
+  llmModel,
 }: OverviewTabProps) {
   const { kpis, briefings, forecasts } = intelligence;
+  const [enrichedBriefings, setEnrichedBriefings] = useState<DecisionBriefing[] | null>(null);
+  const [enrichMode, setEnrichMode] = useState<'LIVE' | 'FALLBACK' | null>(null);
+  const [enriching, setEnriching] = useState(false);
+
+  const displayedBriefings = enrichedBriefings ?? briefings;
+
+  async function handleEnrichBriefings() {
+    setEnriching(true);
+    try {
+      const res = await fetch('/api/ai/enrich', { method: 'POST' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          briefings: DecisionBriefing[];
+          mode: 'LIVE' | 'FALLBACK';
+        };
+        setEnrichedBriefings(data.briefings);
+        setEnrichMode(data.mode);
+      }
+    } finally {
+      setEnriching(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -99,17 +128,37 @@ export function OverviewTab({
         onSelectKey={onSelectChartKey}
       />
 
+      <AiCopilotPanel aiConfigured={aiConfigured} llmModel={llmModel} />
+
       <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
-        <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
-          AI Decision Briefings ({briefings.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
+            AI Decision Briefings ({displayedBriefings.length})
+          </h2>
+          <div className="flex items-center gap-2">
+            {enrichMode && (
+              <span className="rounded-full border border-[#E5DFD3] bg-[#F4F1EA] px-2.5 py-0.5 font-mono-code text-[11px] font-semibold text-[#8C5A2B]">
+                {enrichMode}
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={enriching}
+              onClick={() => void handleEnrichBriefings()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-[#FBFBF9] px-3 py-1.5 text-xs font-semibold text-[#7B2CBF] hover:border-[#7B2CBF] hover:bg-[#F5EEFC] disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {enriching ? 'Synthesizing…' : 'Enrich Briefings with AI'}
+            </button>
+          </div>
+        </div>
         <div className="mt-4 space-y-3">
-          {briefings.length === 0 ? (
+          {displayedBriefings.length === 0 ? (
             <p className="text-sm text-[#57534E]">
               All facilities are within healthy safety buffers with no projected expiry waste.
             </p>
           ) : (
-            briefings.map((b, idx) => (
+            displayedBriefings.map((b, idx) => (
               <article
                 key={b.id}
                 className="rounded-xl border border-[#E5DFD3] bg-[#FBFBF9] p-4"

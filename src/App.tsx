@@ -32,6 +32,8 @@ interface HealthStatus {
   authMode: 'demo' | 'prod';
   scenarioId: string;
   currentSimDay: number;
+  aiConfigured?: boolean;
+  llmModel?: string;
 }
 
 interface DashboardResponse {
@@ -376,6 +378,8 @@ export function App() {
             inTransit={dashboard.inTransit}
             selectedChartKey={selectedChartKey}
             onSelectChartKey={setSelectedChartKey}
+            aiConfigured={Boolean(health?.aiConfigured)}
+            llmModel={health?.llmModel ?? 'gpt-4o-mini'}
           />
         ) : activeTab === 'inventory' ? (
           <InventoryTab forecasts={dashboard.intelligence.forecasts} />
