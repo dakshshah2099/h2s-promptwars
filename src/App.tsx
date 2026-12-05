@@ -291,25 +291,11 @@ export function App() {
         } ${sidebarCollapsed ? 'md:w-[72px]' : 'md:w-64'}`}
       >
         <div
-          className={`flex items-center border-b border-[#E5DFD3] px-3.5 py-3.5 ${
-            sidebarCollapsed ? 'md:justify-center' : 'justify-between'
+          className={`flex h-16 shrink-0 items-center border-b border-[#D4CBBC] px-3.5 ${
+            sidebarCollapsed ? 'justify-between md:justify-center' : 'justify-between'
           }`}
         >
-          <BrandLogo compact={sidebarCollapsed} />
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed((c) => !c)}
-            aria-expanded={!sidebarCollapsed}
-            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[#57534E] transition-colors hover:border-[#E5DFD3] hover:bg-[#F4F1EA] hover:text-[#1C1917] md:inline-flex"
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
+          <BrandLogo compact={sidebarCollapsed && !mobileNavOpen} />
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
@@ -320,7 +306,12 @@ export function App() {
           </button>
         </div>
 
-        <nav aria-label="Workspace views" className="flex-1 space-y-1 overflow-y-auto p-2.5">
+        <nav
+          aria-label="Workspace views"
+          className={`flex-1 space-y-1 p-2.5 ${
+            sidebarCollapsed ? 'overflow-y-auto md:overflow-visible' : 'overflow-y-auto'
+          }`}
+        >
           {navItems.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -332,7 +323,7 @@ export function App() {
                 aria-current={isActive ? 'page' : undefined}
                 title={sidebarCollapsed ? tab.label : undefined}
                 onClick={() => selectTab(tab.id)}
-                className={`group flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition-colors active:scale-[0.99] ${
+                className={`group relative flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition-colors active:scale-[0.99] ${
                   sidebarCollapsed ? 'md:justify-center md:px-2' : 'justify-between'
                 } ${
                   isActive
@@ -351,34 +342,65 @@ export function App() {
                     {tab.label}
                   </span>
                 </span>
+                {sidebarCollapsed && (
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#D4CBBC] bg-[#1C1917] px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 md:block"
+                  >
+                    {tab.label}
+                  </span>
+                )}
               </button>
             );
           })}
         </nav>
 
-        <div className="border-t border-[#E5DFD3] p-3">
-          {sidebarCollapsed && (
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(false)}
-              aria-label="Expand navigation labels"
-              title="Expand sidebar"
-              className="mb-2 hidden w-full items-center justify-center rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] py-2 text-[#57534E] hover:text-[#1C1917] md:flex"
-            >
-              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
+        <div className="space-y-1.5 border-t border-[#E5DFD3] p-2.5">
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={`group relative hidden w-full items-center gap-2.5 rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] px-3 py-2 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#D4CBBC] hover:bg-white hover:text-[#1C1917] active:scale-[0.99] md:flex ${
+              sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
+            }`}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className={sidebarCollapsed ? 'hidden' : ''}>Collapse sidebar</span>
+            {sidebarCollapsed && (
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#D4CBBC] bg-[#1C1917] px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 md:block"
+              >
+                Expand sidebar
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={handleLogout}
             aria-label="Sign Out"
             title={sidebarCollapsed ? 'Sign Out' : undefined}
-            className={`flex w-full items-center gap-2.5 rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-xs font-semibold text-[#57534E] transition-colors hover:bg-[#F4F1EA] hover:text-[#1C1917] active:scale-[0.99] ${
-              sidebarCollapsed ? 'md:justify-center md:px-2' : 'justify-center'
+            className={`group relative flex w-full items-center gap-2.5 rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-xs font-semibold text-[#57534E] transition-colors hover:bg-[#F4F1EA] hover:text-[#1C1917] active:scale-[0.99] ${
+              sidebarCollapsed ? 'md:justify-center md:px-2' : 'justify-start'
             }`}
           >
             <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className={sidebarCollapsed ? 'md:hidden' : ''}>Sign Out</span>
+            {sidebarCollapsed && (
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#D4CBBC] bg-[#1C1917] px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 md:block"
+              >
+                Sign Out
+              </span>
+            )}
           </button>
         </div>
       </aside>
@@ -386,7 +408,7 @@ export function App() {
       {/* Main Workspace Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-[#D4CBBC] bg-white/95 backdrop-blur-sm">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"

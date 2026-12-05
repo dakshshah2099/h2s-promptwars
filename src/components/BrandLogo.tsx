@@ -9,7 +9,7 @@ interface BrandLogoProps {
  */
 export function BrandLogo({ compact = false, showHeading = true }: BrandLogoProps) {
   return (
-    <div className="flex items-center gap-2.5 select-none">
+    <div className="flex min-w-0 items-center gap-2.5 select-none">
       <svg
         width="34"
         height="34"
@@ -58,7 +58,7 @@ export function BrandLogo({ compact = false, showHeading = true }: BrandLogoProp
       </svg>
 
       {showHeading && (
-        <div className={compact ? 'sr-only' : 'min-w-0 leading-tight'}>
+        <div className={compact ? 'min-w-0 leading-tight md:sr-only' : 'min-w-0 leading-tight'}>
           <h1 className="truncate font-display text-lg font-bold tracking-tight text-[#1C1917]">
             MedPulse <span className="text-[#7B2CBF]">AI</span>
           </h1>
