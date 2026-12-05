@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { analyzeCoreIntelligence } from '../src/engine/briefings.js';
 import { validateTransferQuantity } from '../src/engine/redistribution.js';
@@ -20,6 +21,14 @@ import {
   verifyPassword,
   type SessionUser,
 } from './auth.js';
+import {
+  OtpManager,
+  buildGoogleAuthUrl,
+  createDefaultMailer,
+  exchangeGoogleCode,
+  resolveProdRole,
+  type ProdAuthDeps,
+} from './prodAuth.js';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -69,8 +78,12 @@ const importSchema = z.object({
   content: z.string().min(1),
 });
 
-export function createApp(env: AppEnv, store: Store): Hono {
+export function createApp(env: AppEnv, store: Store, prodDeps: ProdAuthDeps = {}): Hono {
   const app = new Hono();
+  const otpManager =
+    env.AUTH_MODE === 'prod'
+      ? new OtpManager(env, prodDeps.sendOtpMail ?? createDefaultMailer(env))
+      : null;
 
   app.get('/api/health', (c) => {
     const state = store.getState();
@@ -145,6 +158,82 @@ export function createApp(env: AppEnv, store: Store): Hono {
   app.post('/api/auth/logout', (c) => {
     clearSessionCookie(c);
     return c.json({ ok: true });
+  });
+
+  app.post('/api/auth/otp/request', async (c) => {
+    if (env.AUTH_MODE !== 'prod' || !otpManager) {
+      return c.json({ error: 'OTP auth is only enabled in prod mode' }, 403);
+    }
+    const parsed = z.object({ email: z.string().email() }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Valid email is required' }, 400);
+    }
+    await otpManager.requestOtp(parsed.data.email);
+    return c.json({ ok: true, ttlSeconds: env.OTP_TTL_SECONDS });
+  });
+
+  app.post('/api/auth/otp/verify', async (c) => {
+    if (env.AUTH_MODE !== 'prod' || !otpManager) {
+      return c.json({ error: 'OTP auth is only enabled in prod mode' }, 403);
+    }
+    const parsed = z
+      .object({ email: z.string().email(), code: z.string().min(4).max(12) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Email and verification code are required' }, 400);
+    }
+    const result = otpManager.verifyOtp(parsed.data.email, parsed.data.code);
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+    setSessionCookie(c, result.user, env);
+    return c.json({ user: result.user });
+  });
+
+  app.get('/api/auth/google/start', (c) => {
+    if (env.AUTH_MODE !== 'prod') {
+      return c.json({ error: 'Google OAuth is only enabled in prod mode' }, 403);
+    }
+    const state = crypto.randomBytes(16).toString('hex');
+    setCookie(c, 'medpulse_oauth_state', state, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: 600,
+    });
+    return c.redirect(buildGoogleAuthUrl(env, state));
+  });
+
+  app.get('/api/auth/google/callback', async (c) => {
+    if (env.AUTH_MODE !== 'prod') {
+      return c.json({ error: 'Google OAuth is only enabled in prod mode' }, 403);
+    }
+    const stateParam = c.req.query('state') ?? '';
+    const code = c.req.query('code') ?? '';
+    const cookieState = getCookie(c, 'medpulse_oauth_state') ?? '';
+    deleteCookie(c, 'medpulse_oauth_state', { path: '/' });
+
+    if (
+      !stateParam ||
+      !cookieState ||
+      stateParam.length !== cookieState.length ||
+      !crypto.timingSafeEqual(Buffer.from(stateParam), Buffer.from(cookieState))
+    ) {
+      return c.json({ error: 'Invalid OAuth state' }, 400);
+    }
+    if (!code) {
+      return c.json({ error: 'Missing OAuth authorization code' }, 400);
+    }
+
+    const profile = await exchangeGoogleCode(env, code, prodDeps.fetchImpl);
+    const sessionUser: SessionUser = {
+      id: `usr-${crypto.createHash('sha256').update(profile.email).digest('hex').slice(0, 10)}`,
+      email: profile.email,
+      name: profile.name,
+      role: resolveProdRole(profile.email, env),
+    };
+    setSessionCookie(c, sessionUser, env);
+    return c.redirect(env.APP_URL);
   });
 
   app.get('/api/dashboard', requireAuth(env), (c) => {

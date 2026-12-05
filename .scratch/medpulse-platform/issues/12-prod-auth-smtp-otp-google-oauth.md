@@ -4,10 +4,10 @@
 
 **Blocked by:** 02 (Demo Auth, Sessions & RBAC)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `AUTH_MODE=prod` Zod schema validates required `SESSION_SECRET`, `SMTP_*`, `GOOGLE_*`, and `PROD_*` allowlist env vars at startup (documented in `.env.example`), failing fast if missing—never loaded or required when `AUTH_MODE=demo`.
-- [ ] Demo login endpoints return `403`/`404` and demo quick-login cards are hidden when `AUTH_MODE=prod`.
-- [ ] Email OTP flow generates cryptographically random 6-digit codes stored hashed with TTL (`OTP_TTL_SECONDS`) and verification attempt limits, sending emails via `nodemailer` SMTP transport.
-- [ ] Google OAuth 2.0 flow verifies CSRF `state` cookie, exchanges authorization code for verified user email/profile, maps role via `PROD_DIRECTOR_EMAILS` / `PROD_OFFICER_EMAILS` / `PROD_DEFAULT_ROLE`, and issues the standard signed HTTP-only session cookie.
-- [ ] Definition of Done verified: `tsc --noEmit`, ESLint, Vitest (startup fail-fast on missing prod vars, demo-endpoint block in prod, OTP expiry/lockout/success with mocked SMTP transport, Google OAuth state + role allowlist mapping with mocked token/userinfo fetch), and Playwright CLI smoke test verifying `prod` login screen (OTP + Google buttons, no demo cards) pass.
+- [x] `AUTH_MODE=prod` Zod schema validates required `SESSION_SECRET`, `SMTP_*`, `GOOGLE_*`, and `PROD_*` allowlist env vars at startup (documented in `.env.example`), failing fast if missing—never loaded or required when `AUTH_MODE=demo`.
+- [x] Demo login endpoints return `403`/`404` and demo quick-login cards are hidden when `AUTH_MODE=prod`.
+- [x] Email OTP flow generates cryptographically random 6-digit codes stored hashed with TTL (`OTP_TTL_SECONDS`) and verification attempt limits, sending emails via `nodemailer` SMTP transport.
+- [x] Google OAuth 2.0 flow verifies CSRF `state` cookie, exchanges authorization code for verified user email/profile, maps role via `PROD_DIRECTOR_EMAILS` / `PROD_OFFICER_EMAILS` / `PROD_DEFAULT_ROLE`, and issues the standard signed HTTP-only session cookie.
+- [x] Definition of Done verified: `tsc --noEmit`, ESLint, Vitest (startup fail-fast on missing prod vars, demo-endpoint block in prod, OTP expiry/lockout/success with mocked SMTP transport, Google OAuth state + role allowlist mapping with mocked token/userinfo fetch), and Playwright CLI smoke test verifying `prod` login screen (OTP + Google buttons, no demo cards) pass.
