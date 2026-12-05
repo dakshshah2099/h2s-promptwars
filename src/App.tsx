@@ -104,6 +104,7 @@ export function App() {
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
     setUser(null);
+    setActiveTab('overview');
   }
 
   async function handleTransferDecide(

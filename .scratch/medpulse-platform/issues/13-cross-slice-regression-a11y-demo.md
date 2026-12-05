@@ -4,10 +4,10 @@
 
 **Blocked by:** 07 (Interactive Network Flow Map), 10 (Disruption Shock Injector & 6-Facility Regional Grid), 11 (Flat CSV & Hierarchical JSON Import/Export), 12 (Prod Auth)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Full Playwright CLI cross-slice regression passes end-to-end: demo RBAC sign-in -> 3-facility classic demo check -> approve/modify transfer -> approve PO -> advance `+3d` -> inject Route Disruption shock -> switch to 6-facility preset -> CSV export & import round-trip.
-- [ ] `/impeccable` Operate-mode design & a11y pass verifies keyboard navigation, native `<dialog>` focus/backdrop behavior, `@container` responsive table stacking, tabular numerals, color contrast, and zero console/network errors.
-- [ ] `tsc --noEmit`, ESLint, full Vitest suite, and production `vite build` all pass with zero warnings/errors.
-- [ ] `DEMO.md` and `PROGRESS.md` finalized with complete setup instructions (`.env.example` for both `demo` and `prod` modes) and demo script.
-- [ ] Atomic conventional commits verified across local Git history.
+- [x] Full Playwright CLI cross-slice regression passes end-to-end: demo RBAC sign-in -> 3-facility classic demo check -> approve/modify transfer -> approve PO -> advance `+3d` -> inject Route Disruption shock -> switch to 6-facility preset -> CSV export & import round-trip.
+- [x] `/impeccable` Operate-mode design & a11y pass verifies keyboard navigation, native `<dialog>` focus/backdrop behavior, `@container` responsive table stacking, tabular numerals, color contrast, and zero console/network errors.
+- [x] `tsc --noEmit`, ESLint, full Vitest suite, and production `vite build` all pass with zero warnings/errors.
+- [x] `DEMO.md` and `PROGRESS.md` finalized with complete setup instructions (`.env.example` for both `demo` and `prod` modes) and demo script.
+- [x] Atomic conventional commits verified across local Git history.

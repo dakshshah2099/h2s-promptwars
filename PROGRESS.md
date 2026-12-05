@@ -16,4 +16,4 @@ Tracking tracer-bullet slices under `.scratch/medpulse-platform/issues/`.
 | 10 | Disruption Shock Injector & 6-Facility Regional Grid | `done` | `tsc`, ESLint, Vitest (2/2), Playwright smoke passing |
 | 11 | Flat CSV & Hierarchical JSON Import/Export | `done` | `tsc`, ESLint, Vitest (1/1), Playwright smoke passing |
 | 12 | Prod Auth (SMTP OTP, Google OAuth & Allowlists) | `done` | `tsc`, ESLint, Vitest (3/3), Playwright smoke passing |
-| 13 | Cross-Slice Regression, A11y/Design Audit & Demo Script | `in-progress` | Blocked by 07, 10, 11, 12 |
+| 13 | Cross-Slice Regression, A11y/Design Audit & Demo Script | `done` | `tsc`, ESLint, Vitest (25/25), `vite build`, Playwright (12/12) passing |
