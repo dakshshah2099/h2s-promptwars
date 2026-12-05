@@ -186,6 +186,7 @@ export function OverviewTab({
                     {b.severity} · {b.category}
                   </span>
                 </div>
+                <p className="mt-1 font-mono-code text-[11px] text-[#78716C]">{b.affectedScope}</p>
                 <dl className="mt-2.5 grid gap-3 text-xs text-[#57534E] sm:grid-cols-3">
                   <div>
                     <dt className="font-semibold text-[#1C1917]">Root Cause</dt>

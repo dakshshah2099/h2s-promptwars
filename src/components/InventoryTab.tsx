@@ -74,6 +74,9 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
               <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold text-right">
                 Supply (d)
               </th>
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold text-right">
+                Stockout Day
+              </th>
               <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold">Risk</th>
               <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold">Batches</th>
             </tr>
@@ -94,6 +97,9 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
                 </td>
                 <td className="px-3.5 py-2.5 text-right tabular-nums font-bold text-[#1C1917]">
                   {f.daysOfSupply}d
+                </td>
+                <td className="px-3.5 py-2.5 text-right tabular-nums font-mono-code text-xs text-[#57534E]">
+                  {f.predictedStockoutDay !== null ? `Day ${f.predictedStockoutDay}` : '—'}
                 </td>
                 <td className="px-3.5 py-2.5">
                   <span

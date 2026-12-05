@@ -9,12 +9,16 @@ import type {
   InTransitShipment,
   IntelligenceSnapshot,
   NetworkDataset,
+  ProcurementRecommendation,
   ScheduledPurchaseOrder,
+  TransferProposal,
 } from './types.js';
 
 export function buildCoreBriefings(
   forecasts: FacilityMedicineForecast[],
   expiryRisks: ExpiryRiskItem[],
+  proposals: TransferProposal[] = [],
+  procurement: ProcurementRecommendation[] = [],
 ): DecisionBriefing[] {
   const briefings: DecisionBriefing[] = [];
 
@@ -51,6 +55,32 @@ export function buildCoreBriefings(
       affectedScope: `${e.facilityName} · Batch ${e.batchId}`,
       recommendedAction: `Redistribute ${e.atRiskUnits} At-Risk units to deficit facilities before Day ${e.expiryDay}.`,
       counterfactual: `Do Nothing: ${e.atRiskUnits} units ($${e.wasteValue}) spoil. Act Now: rescue expiring stock.`,
+    });
+  }
+
+  for (const p of proposals) {
+    briefings.push({
+      id: `brief-redist-${p.id}`,
+      severity: p.wasteUnitsRescued > 0 || p.recipientPreDays < 5 ? 'WARNING' : 'INFO',
+      category: 'REDISTRIBUTION',
+      title: `Transfer ${p.quantity}u ${p.medicineName}: ${p.fromFacilityName} → ${p.toFacilityName}`,
+      rootCause: p.reasoning,
+      affectedScope: `${p.fromFacilityName} → ${p.toFacilityName} · ${p.medicineName} (Batch ${p.batchId})`,
+      recommendedAction: `Approve ${p.quantity}u transfer (${p.transitDays}d transit, $${p.transportCost} cost) to extend ${p.toFacilityName} from ${p.recipientPreDays}d to ${p.recipientPostDays}d.`,
+      counterfactual: `Do Nothing: ${p.toFacilityName} remains at ${p.recipientPreDays}d supply${p.wasteUnitsRescued > 0 ? ` and ${p.wasteUnitsRescued}u ($${p.wasteValueRescued}) expire` : ''}. Act Now: +${p.stockoutDaysSaved}d coverage gained.`,
+    });
+  }
+
+  for (const po of procurement) {
+    briefings.push({
+      id: `brief-proc-${po.id}`,
+      severity: po.urgency === 'EXPEDITE' ? 'CRITICAL' : 'WARNING',
+      category: 'PROCUREMENT',
+      title: `${po.urgency === 'EXPEDITE' ? 'Expedite' : 'Schedule'} ${po.recommendedOrderQty}u ${po.medicineName} PO for ${po.facilityName}`,
+      rootCause: po.reasoning,
+      affectedScope: `${po.facilityName} · ${po.medicineName} (ETA Day ${po.expectedArrivalDay})`,
+      recommendedAction: `Approve ${po.recommendedOrderQty}u purchase order ($${po.estimatedCost}) arriving Day ${po.expectedArrivalDay}.`,
+      counterfactual: `Do Nothing: net position (${po.netPosition}u) stays below ROP (${po.reorderPoint}u). Act Now: restores buffer after ${po.leadTimeDays}d lead time.`,
     });
   }
 
@@ -97,7 +127,7 @@ export function analyzeCoreIntelligence(
     inTransit,
     scheduledOrders,
   );
-  const briefings = buildCoreBriefings(forecasts, expiryRisks);
+  const briefings = buildCoreBriefings(forecasts, expiryRisks, proposals, procurement);
 
   return {
     currentSimDay: dataset.currentSimDay,

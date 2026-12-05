@@ -134,6 +134,9 @@ export function DepletionChart({ forecasts, selectedKey, onSelectKey }: Depletio
                 ? `+${activeSingle.trendPct}%`
                 : `${activeSingle.trendPct}%`}
               ) · Supply {activeSingle.daysOfSupply}d
+              {activeSingle.predictedStockoutDay !== null
+                ? ` · Stockout Day ${activeSingle.predictedStockoutDay}`
+                : ''}
             </p>
           ) : (
             <p className="text-xs text-[#57534E] tabular-nums">
