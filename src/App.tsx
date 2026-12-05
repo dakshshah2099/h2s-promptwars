@@ -69,7 +69,7 @@ export function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
-  const [selectedChartKey, setSelectedChartKey] = useState('fac-a::med-x');
+  const [selectedChartKey, setSelectedChartKey] = useState('fac-a::ALL');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const shockDialogRef = useRef<HTMLDialogElement>(null);
@@ -176,7 +176,7 @@ export function App() {
       setDashboard(next);
       const firstForecast = next.intelligence.forecasts[0];
       if (firstForecast) {
-        setSelectedChartKey(`${firstForecast.facilityId}::${firstForecast.medicineId}`);
+        setSelectedChartKey(`${firstForecast.facilityId}::ALL`);
       }
     }
   }
