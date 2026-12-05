@@ -387,7 +387,7 @@ export function App() {
             onClick={handleLogout}
             aria-label="Sign Out"
             title={sidebarCollapsed ? 'Sign Out' : undefined}
-            className={`group relative flex w-full items-center gap-2.5 rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-xs font-semibold text-[#57534E] transition-colors hover:bg-[#F4F1EA] hover:text-[#1C1917] active:scale-[0.99] ${
+            className={`group relative flex w-full items-center gap-2.5 rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] px-3 py-2 text-xs font-semibold text-[#57534E] transition-colors hover:border-[#D4CBBC] hover:bg-white hover:text-[#1C1917] active:scale-[0.99] ${
               sidebarCollapsed ? 'md:justify-center md:px-2' : 'justify-start'
             }`}
           >
