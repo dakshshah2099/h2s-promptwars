@@ -1,0 +1,133 @@
+import { fitDampedHolt } from './forecast.js';
+import type {
+  Batch,
+  InTransitShipment,
+  NetworkDataset,
+  ScheduledPurchaseOrder,
+} from './types.js';
+
+export interface StepResult {
+  dataset: NetworkDataset;
+  inTransit: InTransitShipment[];
+  scheduledOrders: ScheduledPurchaseOrder[];
+  deliveredShipments: number;
+  deliveredOrders: number;
+  expiredUnits: number;
+  expiredValue: number;
+}
+
+export function advanceSimulationDays(
+  initialDataset: NetworkDataset,
+  initialInTransit: InTransitShipment[],
+  initialOrders: ScheduledPurchaseOrder[],
+  days: number,
+): StepResult {
+  let currentDay = initialDataset.currentSimDay;
+  let batches: Batch[] = initialDataset.batches.map((b) => ({ ...b }));
+  const consumption = initialDataset.consumption.map((c) => ({
+    ...c,
+    dailyHistory: [...c.dailyHistory],
+  }));
+  let inTransit = initialInTransit.map((s) => ({ ...s }));
+  let scheduledOrders = initialOrders.map((o) => ({ ...o }));
+  const medMap = new Map(initialDataset.medicines.map((m) => [m.id, m]));
+
+  let deliveredShipments = 0;
+  let deliveredOrders = 0;
+  let expiredUnits = 0;
+  let expiredValue = 0;
+
+  for (let step = 0; step < days; step++) {
+    currentDay += 1;
+
+    // 1. Deliver arriving In-Transit Shipments
+    const arrivingShipments = inTransit.filter((s) => s.arrivalDay <= currentDay);
+    inTransit = inTransit.filter((s) => s.arrivalDay > currentDay);
+    for (const shp of arrivingShipments) {
+      deliveredShipments += 1;
+      batches.push({
+        id: `${shp.batchId}-T${currentDay}`,
+        facilityId: shp.toFacilityId,
+        medicineId: shp.medicineId,
+        quantity: shp.quantity,
+        expiryDay: shp.expiryDay,
+        receivedDay: currentDay,
+      });
+    }
+
+    // 2. Deliver arriving Scheduled Purchase Orders
+    const arrivingOrders = scheduledOrders.filter((o) => o.arrivalDay <= currentDay);
+    scheduledOrders = scheduledOrders.filter((o) => o.arrivalDay > currentDay);
+    for (const po of arrivingOrders) {
+      deliveredOrders += 1;
+      batches.push({
+        id: `PO-${po.id}`,
+        facilityId: po.facilityId,
+        medicineId: po.medicineId,
+        quantity: po.quantity,
+        expiryDay: currentDay + 90,
+        receivedDay: currentDay,
+      });
+    }
+
+    // 3. Expire batches reaching expiryDay <= currentDay
+    const activeBatches: Batch[] = [];
+    for (const b of batches) {
+      if (b.quantity <= 0) continue;
+      if (b.expiryDay <= currentDay) {
+        expiredUnits += b.quantity;
+        const med = medMap.get(b.medicineId);
+        expiredValue += b.quantity * (med?.unitCost ?? 0);
+      } else {
+        activeBatches.push(b);
+      }
+    }
+    batches = activeBatches;
+
+    // 4. Consume daily demand in strict FEFO order
+    for (const fac of initialDataset.facilities) {
+      for (const med of initialDataset.medicines) {
+        let rec = consumption.find(
+          (c) => c.facilityId === fac.id && c.medicineId === med.id,
+        );
+        if (!rec) {
+          rec = { facilityId: fac.id, medicineId: med.id, dailyHistory: [1] };
+          consumption.push(rec);
+        }
+        const fit = fitDampedHolt(rec.dailyHistory);
+        const demanded = Math.max(0.5, Number(fit.avgDailyDemand.toFixed(1)));
+
+        const matching = batches
+          .filter((b) => b.facilityId === fac.id && b.medicineId === med.id && b.quantity > 0)
+          .sort((a, b) => a.expiryDay - b.expiryDay);
+
+        let remainingNeed = demanded;
+        for (const b of matching) {
+          if (remainingNeed <= 0) break;
+          const take = Math.min(b.quantity, remainingNeed);
+          b.quantity = Number((b.quantity - take).toFixed(2));
+          remainingNeed = Number((remainingNeed - take).toFixed(2));
+        }
+
+        rec.dailyHistory = [...rec.dailyHistory.slice(-29), demanded];
+      }
+    }
+
+    batches = batches.filter((b) => b.quantity > 0.01);
+  }
+
+  return {
+    dataset: {
+      ...initialDataset,
+      currentSimDay: currentDay,
+      batches,
+      consumption,
+    },
+    inTransit,
+    scheduledOrders,
+    deliveredShipments,
+    deliveredOrders,
+    expiredUnits: Math.round(expiredUnits),
+    expiredValue: Number(expiredValue.toFixed(2)),
+  };
+}

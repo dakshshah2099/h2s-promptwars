@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, LogOut, ShieldCheck } from 'lucide-react';
+import { Activity, FastForward, LogOut, RotateCcw, ShieldCheck } from 'lucide-react';
 import { LoginView, type AuthUser } from './components/LoginView.js';
 import { OverviewTab } from './components/OverviewTab.js';
 import { InventoryTab } from './components/InventoryTab.js';
@@ -120,6 +120,24 @@ export function App() {
     }
   }
 
+  async function handleStep(days: 1 | 3 | 7) {
+    const res = await fetch('/api/simulate/step', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days }),
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardResponse);
+    }
+  }
+
+  async function handleReset() {
+    const res = await fetch('/api/scenario/reset', { method: 'POST' });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardResponse);
+    }
+  }
+
   if (!authChecked) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-sm text-slate-600">
@@ -155,6 +173,31 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+            {user.role !== 'PHARMACIST' && (
+              <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+                {([1, 3, 7] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => void handleStep(d)}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white hover:text-blue-700 tabular-nums"
+                  >
+                    <FastForward className="h-3 w-3" aria-hidden="true" />+{d}d
+                  </button>
+                ))}
+                {user.role === 'DIRECTOR' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleReset()}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white hover:text-red-700"
+                  >
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+
             {health && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />

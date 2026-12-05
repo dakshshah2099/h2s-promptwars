@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { analyzeCoreIntelligence } from '../src/engine/briefings.js';
 import { validateTransferQuantity } from '../src/engine/redistribution.js';
+import { advanceSimulationDays } from '../src/engine/simulator.js';
+import { createClassicPreset } from '../src/data/classicPreset.js';
 import { appendAuditEntry } from './audit.js';
 import type { AppEnv } from './env.js';
 import type { Store } from './store.js';
@@ -29,6 +31,10 @@ const transferDecisionSchema = z.object({
   action: z.enum(['APPROVE', 'MODIFY', 'REJECT']),
   quantity: z.number().int().positive().optional(),
   note: z.string().max(240).optional(),
+});
+
+const stepSchema = z.object({
+  days: z.union([z.literal(1), z.literal(3), z.literal(7)]),
 });
 
 export function createApp(env: AppEnv, store: Store): Hono {
@@ -252,6 +258,105 @@ export function createApp(env: AppEnv, store: Store): Hono {
   );
 
   app.post(
+    '/api/simulate/step',
+    requireAuth(env),
+    requireRole(['DIRECTOR', 'OFFICER']),
+    async (c) => {
+      const parsed = stepSchema.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) {
+        return c.json({ error: 'days must be 1, 3, or 7' }, 400);
+      }
+
+      const state = store.getState();
+      const actor = c.get('user');
+      const result = advanceSimulationDays(
+        state.dataset,
+        state.inTransit,
+        state.scheduledOrders,
+        parsed.data.days,
+      );
+
+      const nextAudit = appendAuditEntry(
+        state.auditLog,
+        result.dataset.currentSimDay,
+        actor,
+        'SIM_STEPPED',
+        `day-${result.dataset.currentSimDay}`,
+        `Advanced +${parsed.data.days}d to Day ${result.dataset.currentSimDay} (delivered ${result.deliveredShipments} transfers, ${result.deliveredOrders} POs; expired ${result.expiredUnits}u)`,
+      );
+
+      store.setState({
+        ...state,
+        currentSimDay: result.dataset.currentSimDay,
+        dataset: result.dataset,
+        inTransit: result.inTransit,
+        scheduledOrders: result.scheduledOrders,
+        rejectedPairs: [],
+        auditLog: nextAudit,
+      });
+
+      const updated = store.getState();
+      const nextIntel = analyzeCoreIntelligence(
+        updated.dataset,
+        updated.inTransit,
+        updated.rejectedPairs,
+        updated.scheduledOrders,
+      );
+      return c.json({
+        scenarioId: updated.scenarioId,
+        currentSimDay: updated.currentSimDay,
+        dataset: updated.dataset,
+        inTransit: updated.inTransit,
+        scheduledOrders: updated.scheduledOrders,
+        auditLog: updated.auditLog,
+        intelligence: nextIntel,
+      });
+    },
+  );
+
+  app.post('/api/scenario/reset', requireAuth(env), requireRole(['DIRECTOR']), (c) => {
+    const state = store.getState();
+    const actor = c.get('user');
+    const dataset = createClassicPreset();
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      0,
+      actor,
+      'SCENARIO_CHANGED',
+      'classic-3-facility',
+      'Reset simulation to classic-3-facility Day 0 baseline',
+    );
+
+    store.setState({
+      ...state,
+      scenarioId: 'classic-3-facility',
+      currentSimDay: 0,
+      dataset,
+      inTransit: [],
+      rejectedPairs: [],
+      scheduledOrders: [],
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.post(
     '/api/procurement/:id/approve',
     requireAuth(env),
     requireRole(['DIRECTOR', 'OFFICER']),
@@ -316,6 +421,105 @@ export function createApp(env: AppEnv, store: Store): Hono {
       });
     },
   );
+
+  app.post(
+    '/api/simulate/step',
+    requireAuth(env),
+    requireRole(['DIRECTOR', 'OFFICER']),
+    async (c) => {
+      const parsed = stepSchema.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) {
+        return c.json({ error: 'days must be 1, 3, or 7' }, 400);
+      }
+
+      const state = store.getState();
+      const actor = c.get('user');
+      const result = advanceSimulationDays(
+        state.dataset,
+        state.inTransit,
+        state.scheduledOrders,
+        parsed.data.days,
+      );
+
+      const nextAudit = appendAuditEntry(
+        state.auditLog,
+        result.dataset.currentSimDay,
+        actor,
+        'SIM_STEPPED',
+        `day-${result.dataset.currentSimDay}`,
+        `Advanced +${parsed.data.days}d to Day ${result.dataset.currentSimDay} (delivered ${result.deliveredShipments} transfers, ${result.deliveredOrders} POs; expired ${result.expiredUnits}u)`,
+      );
+
+      store.setState({
+        ...state,
+        currentSimDay: result.dataset.currentSimDay,
+        dataset: result.dataset,
+        inTransit: result.inTransit,
+        scheduledOrders: result.scheduledOrders,
+        rejectedPairs: [],
+        auditLog: nextAudit,
+      });
+
+      const updated = store.getState();
+      const nextIntel = analyzeCoreIntelligence(
+        updated.dataset,
+        updated.inTransit,
+        updated.rejectedPairs,
+        updated.scheduledOrders,
+      );
+      return c.json({
+        scenarioId: updated.scenarioId,
+        currentSimDay: updated.currentSimDay,
+        dataset: updated.dataset,
+        inTransit: updated.inTransit,
+        scheduledOrders: updated.scheduledOrders,
+        auditLog: updated.auditLog,
+        intelligence: nextIntel,
+      });
+    },
+  );
+
+  app.post('/api/scenario/reset', requireAuth(env), requireRole(['DIRECTOR']), (c) => {
+    const state = store.getState();
+    const actor = c.get('user');
+    const dataset = createClassicPreset();
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      0,
+      actor,
+      'SCENARIO_CHANGED',
+      'classic-3-facility',
+      'Reset simulation to classic-3-facility Day 0 baseline',
+    );
+
+    store.setState({
+      ...state,
+      scenarioId: 'classic-3-facility',
+      currentSimDay: 0,
+      dataset,
+      inTransit: [],
+      rejectedPairs: [],
+      scheduledOrders: [],
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
 
   // Protected RBAC probe used for operational permissions verification
   app.post(
