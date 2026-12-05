@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { AppEnv } from './env.js';
 import { createSeededDemoUsers, type StoredUser } from './auth.js';
 import { createClassicPreset } from '../src/data/classicPreset.js';
+import { createRegionalPreset } from '../src/data/regionalPreset.js';
 import type {
   AuditLogEntry,
   InTransitShipment,
@@ -89,7 +90,10 @@ export function initStore(env: AppEnv): Store {
     if (!env.AUTO_SEED) {
       throw new Error(`Store file missing at ${filePath} and AUTO_SEED=false`);
     }
-    const dataset = createClassicPreset();
+    const dataset =
+      env.DEFAULT_SCENARIO === 'regional-6-facility'
+        ? createRegionalPreset()
+        : createClassicPreset();
     state = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       scenarioId: env.DEFAULT_SCENARIO,

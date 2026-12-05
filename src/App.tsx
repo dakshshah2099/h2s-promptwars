@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Activity, FastForward, LogOut, RotateCcw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, FastForward, LogOut, RotateCcw, ShieldCheck, Zap } from 'lucide-react';
 import { LoginView, type AuthUser } from './components/LoginView.js';
 import { OverviewTab } from './components/OverviewTab.js';
 import { InventoryTab } from './components/InventoryTab.js';
@@ -7,6 +7,8 @@ import { ExpiryTab } from './components/ExpiryTab.js';
 import { RedistributionTab } from './components/RedistributionTab.js';
 import { ProcurementTab } from './components/ProcurementTab.js';
 import { AuditTab } from './components/AuditTab.js';
+import { ShockDialog } from './components/ShockDialog.js';
+import type { ShockPayload } from './engine/shocks.js';
 import type {
   AuditLogEntry,
   InTransitShipment,
@@ -48,6 +50,7 @@ export function App() {
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [selectedChartKey, setSelectedChartKey] = useState('fac-a::med-x');
+  const shockDialogRef = useRef<HTMLDialogElement>(null);
 
   const loadDashboard = useCallback(async () => {
     const res = await fetch('/api/dashboard');
@@ -138,6 +141,33 @@ export function App() {
     }
   }
 
+  async function handleScenarioChange(scenarioId: 'classic-3-facility' | 'regional-6-facility') {
+    const res = await fetch('/api/scenario/load', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenarioId }),
+    });
+    if (res.ok) {
+      const next = (await res.json()) as DashboardResponse;
+      setDashboard(next);
+      const firstForecast = next.intelligence.forecasts[0];
+      if (firstForecast) {
+        setSelectedChartKey(`${firstForecast.facilityId}::${firstForecast.medicineId}`);
+      }
+    }
+  }
+
+  async function handleShock(shock: ShockPayload) {
+    const res = await fetch('/api/simulate/shock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(shock),
+    });
+    if (res.ok) {
+      setDashboard((await res.json()) as DashboardResponse);
+    }
+  }
+
   if (!authChecked) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-sm text-slate-600">
@@ -165,11 +195,31 @@ export function App() {
             <h1 className="text-base font-semibold tracking-tight text-slate-900">
               MedPulse AI
             </h1>
-            {dashboard && (
-              <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 tabular-nums">
-                {dashboard.scenarioId} · Day {dashboard.currentSimDay}
-              </span>
-            )}
+            {dashboard &&
+              (user.role === 'DIRECTOR' ? (
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Active scenario preset"
+                    value={dashboard.scenarioId}
+                    onChange={(e) =>
+                      void handleScenarioChange(
+                        e.target.value as 'classic-3-facility' | 'regional-6-facility',
+                      )
+                    }
+                    className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-800"
+                  >
+                    <option value="classic-3-facility">classic-3-facility</option>
+                    <option value="regional-6-facility">regional-6-facility</option>
+                  </select>
+                  <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 tabular-nums">
+                    Day {dashboard.currentSimDay}
+                  </span>
+                </div>
+              ) : (
+                <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 tabular-nums">
+                  {dashboard.scenarioId} · Day {dashboard.currentSimDay}
+                </span>
+              ))}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
@@ -186,14 +236,24 @@ export function App() {
                   </button>
                 ))}
                 {user.role === 'DIRECTOR' && (
-                  <button
-                    type="button"
-                    onClick={() => void handleReset()}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white hover:text-red-700"
-                  >
-                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                    Reset
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => shockDialogRef.current?.showModal()}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-amber-800 hover:bg-white"
+                    >
+                      <Zap className="h-3 w-3" aria-hidden="true" />
+                      Shock
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleReset()}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white hover:text-red-700"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      Reset
+                    </button>
+                  </>
                 )}
               </div>
             )}
@@ -301,6 +361,17 @@ export function App() {
           <AuditTab auditLog={dashboard.auditLog} />
         )}
       </main>
+
+      {dashboard && (
+        <ShockDialog
+          key={dashboard.scenarioId}
+          dialogRef={shockDialogRef}
+          facilities={dashboard.dataset.facilities}
+          medicines={dashboard.dataset.medicines}
+          routes={dashboard.dataset.routes}
+          onSubmit={handleShock}
+        />
+      )}
     </div>
   );
 }

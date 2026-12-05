@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { analyzeCoreIntelligence } from '../src/engine/briefings.js';
 import { validateTransferQuantity } from '../src/engine/redistribution.js';
 import { advanceSimulationDays } from '../src/engine/simulator.js';
+import { applyShockEvent } from '../src/engine/shocks.js';
 import { createClassicPreset } from '../src/data/classicPreset.js';
+import { createRegionalPreset } from '../src/data/regionalPreset.js';
 import { appendAuditEntry } from './audit.js';
 import type { AppEnv } from './env.js';
 import type { Store } from './store.js';
@@ -36,6 +38,29 @@ const transferDecisionSchema = z.object({
 const stepSchema = z.object({
   days: z.union([z.literal(1), z.literal(3), z.literal(7)]),
 });
+
+const scenarioSchema = z.object({
+  scenarioId: z.enum(['classic-3-facility', 'regional-6-facility']),
+});
+
+const shockSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('DEMAND_SPIKE'),
+    medicineId: z.string().optional(),
+    facilityId: z.string().optional(),
+    multiplier: z.number().min(1.1).max(5).optional(),
+  }),
+  z.object({
+    type: z.literal('SUPPLIER_DELAY'),
+    medicineId: z.string().min(1),
+    extraDays: z.number().int().min(1).max(30).optional(),
+  }),
+  z.object({
+    type: z.literal('ROUTE_DISRUPTION'),
+    fromFacilityId: z.string().min(1),
+    toFacilityId: z.string().min(1),
+  }),
+]);
 
 export function createApp(env: AppEnv, store: Store): Hono {
   const app = new Hono();
@@ -317,24 +342,125 @@ export function createApp(env: AppEnv, store: Store): Hono {
   app.post('/api/scenario/reset', requireAuth(env), requireRole(['DIRECTOR']), (c) => {
     const state = store.getState();
     const actor = c.get('user');
-    const dataset = createClassicPreset();
+    const dataset =
+      state.scenarioId === 'regional-6-facility'
+        ? createRegionalPreset()
+        : createClassicPreset();
     const nextAudit = appendAuditEntry(
       state.auditLog,
       0,
       actor,
       'SCENARIO_CHANGED',
-      'classic-3-facility',
-      'Reset simulation to classic-3-facility Day 0 baseline',
+      state.scenarioId,
+      `Reset simulation to ${state.scenarioId} Day 0 baseline`,
     );
 
     store.setState({
       ...state,
-      scenarioId: 'classic-3-facility',
       currentSimDay: 0,
       dataset,
       inTransit: [],
       rejectedPairs: [],
       scheduledOrders: [],
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.post('/api/scenario/load', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = scenarioSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid scenarioId' }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const dataset =
+      parsed.data.scenarioId === 'regional-6-facility'
+        ? createRegionalPreset()
+        : createClassicPreset();
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      0,
+      actor,
+      'SCENARIO_CHANGED',
+      parsed.data.scenarioId,
+      `Switched active scenario to ${parsed.data.scenarioId}`,
+    );
+
+    store.setState({
+      ...state,
+      scenarioId: parsed.data.scenarioId,
+      currentSimDay: 0,
+      dataset,
+      inTransit: [],
+      rejectedPairs: [],
+      scheduledOrders: [],
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.post('/api/simulate/shock', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = shockSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid shock payload' }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = applyShockEvent(
+      state.dataset,
+      state.inTransit,
+      state.scheduledOrders,
+      parsed.data,
+    );
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      state.currentSimDay,
+      actor,
+      'SHOCK_INJECTED',
+      parsed.data.type,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      dataset: result.dataset,
+      inTransit: result.inTransit,
+      scheduledOrders: result.scheduledOrders,
       auditLog: nextAudit,
     });
 
@@ -482,24 +608,125 @@ export function createApp(env: AppEnv, store: Store): Hono {
   app.post('/api/scenario/reset', requireAuth(env), requireRole(['DIRECTOR']), (c) => {
     const state = store.getState();
     const actor = c.get('user');
-    const dataset = createClassicPreset();
+    const dataset =
+      state.scenarioId === 'regional-6-facility'
+        ? createRegionalPreset()
+        : createClassicPreset();
     const nextAudit = appendAuditEntry(
       state.auditLog,
       0,
       actor,
       'SCENARIO_CHANGED',
-      'classic-3-facility',
-      'Reset simulation to classic-3-facility Day 0 baseline',
+      state.scenarioId,
+      `Reset simulation to ${state.scenarioId} Day 0 baseline`,
     );
 
     store.setState({
       ...state,
-      scenarioId: 'classic-3-facility',
       currentSimDay: 0,
       dataset,
       inTransit: [],
       rejectedPairs: [],
       scheduledOrders: [],
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.post('/api/scenario/load', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = scenarioSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid scenarioId' }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const dataset =
+      parsed.data.scenarioId === 'regional-6-facility'
+        ? createRegionalPreset()
+        : createClassicPreset();
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      0,
+      actor,
+      'SCENARIO_CHANGED',
+      parsed.data.scenarioId,
+      `Switched active scenario to ${parsed.data.scenarioId}`,
+    );
+
+    store.setState({
+      ...state,
+      scenarioId: parsed.data.scenarioId,
+      currentSimDay: 0,
+      dataset,
+      inTransit: [],
+      rejectedPairs: [],
+      scheduledOrders: [],
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.post('/api/simulate/shock', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = shockSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid shock payload' }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = applyShockEvent(
+      state.dataset,
+      state.inTransit,
+      state.scheduledOrders,
+      parsed.data,
+    );
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      state.currentSimDay,
+      actor,
+      'SHOCK_INJECTED',
+      parsed.data.type,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      dataset: result.dataset,
+      inTransit: result.inTransit,
+      scheduledOrders: result.scheduledOrders,
       auditLog: nextAudit,
     });
 
