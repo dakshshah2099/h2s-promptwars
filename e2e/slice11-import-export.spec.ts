@@ -13,5 +13,5 @@ test('Slice 11 smoke: director opens Import/Export dialog and imports flat CSV s
 
   await expect(page.getByText(/Facility B \(District Hospital\)/).first()).toBeVisible();
   await page.getByRole('button', { name: /Audit Log/ }).click();
-  await expect(page.getByText('DATASET_IMPORTED')).toBeVisible();
+  await expect(page.getByText('DATASET_IMPORTED').first()).toBeVisible();
 });

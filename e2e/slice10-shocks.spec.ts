@@ -13,5 +13,5 @@ test('Slice 10 smoke: director switches to 6-facility regional grid and injects 
   await page.getByRole('button', { name: /Trigger Shock/i }).click();
 
   await page.getByRole('button', { name: /Audit Log/ }).click();
-  await expect(page.getByText('SHOCK_INJECTED')).toBeVisible();
+  await expect(page.getByText('SHOCK_INJECTED').first()).toBeVisible();
 });

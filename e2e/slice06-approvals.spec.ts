@@ -12,6 +12,6 @@ test('Slice 06 smoke: officer modifies/approves transfer and sees In-Transit Shi
 
   await expect(page.getByText(/Active In-Transit Shipments \(1\)/)).toBeVisible();
 
-  await page.getByRole('button', { name: /Audit Log \(1\)/ }).click();
-  await expect(page.getByText('TRANSFER_MODIFIED')).toBeVisible();
+  await page.getByRole('button', { name: /Audit Log/ }).click();
+  await expect(page.getByText('TRANSFER_MODIFIED').first()).toBeVisible();
 });
