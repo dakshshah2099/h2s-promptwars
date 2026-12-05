@@ -91,6 +91,10 @@ export function advanceSimulationDays(
           (c) => c.facilityId === fac.id && c.medicineId === med.id,
         );
         if (!rec) {
+          const hasBatches = batches.some(
+            (b) => b.facilityId === fac.id && b.medicineId === med.id && b.quantity > 0,
+          );
+          if (!hasBatches) continue;
           rec = { facilityId: fac.id, medicineId: med.id, dailyHistory: [1] };
           consumption.push(rec);
         }
