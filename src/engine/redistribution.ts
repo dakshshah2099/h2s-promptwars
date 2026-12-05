@@ -82,7 +82,7 @@ export function generateTransferProposals(
       let stillNeeded = rec.deficitUnits;
       let recEffectiveStock = rec.effectiveStock;
       let recHeadroom = facilityHeadroom.get(rec.forecast.facilityId) ?? Infinity;
-      const usedBatchKeys = new Set<string>();
+      const batchLegCounts = new Map<string, number>();
       const recFac = facilityMap.get(rec.forecast.facilityId);
 
       while (stillNeeded > 0 && recHeadroom >= 1) {
@@ -127,7 +127,7 @@ export function generateTransferProposals(
             if (bp.remainingAvailable < 1) continue;
 
             const batchKey = `${donor.forecast.facilityId}::${bp.batch.id}`;
-            if (usedBatchKeys.has(batchKey)) continue;
+            const legNum = (batchLegCounts.get(batchKey) ?? 0) + 1;
 
             const remainingShelf = bp.batch.expiryDay - dataset.currentSimDay;
             if (remainingShelf <= route.transitDays + 2) continue;
@@ -177,7 +177,7 @@ export function generateTransferProposals(
             );
 
             const proposal: TransferProposal = {
-              id: `prop-${donor.forecast.facilityId}-${rec.forecast.facilityId}-${med.id}-${bp.batch.id}`,
+              id: `prop-${donor.forecast.facilityId}-${rec.forecast.facilityId}-${med.id}-${bp.batch.id}${legNum > 1 ? `-leg${legNum}` : ''}`,
               fromFacilityId: donor.forecast.facilityId,
               fromFacilityName: donor.forecast.facilityName,
               toFacilityId: rec.forecast.facilityId,
@@ -216,7 +216,7 @@ export function generateTransferProposals(
         candidates.sort((a, b) => b.proposal.score - a.proposal.score);
         const best = candidates[0]!;
         proposals.push(best.proposal);
-        usedBatchKeys.add(best.batchKey);
+        batchLegCounts.set(best.batchKey, (batchLegCounts.get(best.batchKey) ?? 0) + 1);
         const donor = donorPools[best.donorIdx]!;
         const bp = donor.batchPools[best.batchIdx]!;
         donor.donatableRemaining -= best.qty;
@@ -227,6 +227,10 @@ export function generateTransferProposals(
         recEffectiveStock += best.qty;
         recHeadroom -= best.qty;
         facilityHeadroom.set(rec.forecast.facilityId, recHeadroom);
+        facilityHeadroom.set(
+          donor.forecast.facilityId,
+          (facilityHeadroom.get(donor.forecast.facilityId) ?? 0) + best.qty,
+        );
       }
     }
   }
