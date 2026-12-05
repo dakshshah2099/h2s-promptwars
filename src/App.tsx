@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, FastForward, LogOut, RotateCcw, ShieldCheck, Zap } from 'lucide-react';
+import {
+  Activity,
+  FastForward,
+  FileSpreadsheet,
+  LogOut,
+  RotateCcw,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react';
 import { LoginView, type AuthUser } from './components/LoginView.js';
 import { OverviewTab } from './components/OverviewTab.js';
 import { InventoryTab } from './components/InventoryTab.js';
@@ -8,6 +16,7 @@ import { RedistributionTab } from './components/RedistributionTab.js';
 import { ProcurementTab } from './components/ProcurementTab.js';
 import { AuditTab } from './components/AuditTab.js';
 import { ShockDialog } from './components/ShockDialog.js';
+import { ImportExportDialog } from './components/ImportExportDialog.js';
 import type { ShockPayload } from './engine/shocks.js';
 import type {
   AuditLogEntry,
@@ -51,6 +60,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [selectedChartKey, setSelectedChartKey] = useState('fac-a::med-x');
   const shockDialogRef = useRef<HTMLDialogElement>(null);
+  const importDialogRef = useRef<HTMLDialogElement>(null);
 
   const loadDashboard = useCallback(async () => {
     const res = await fetch('/api/dashboard');
@@ -168,6 +178,24 @@ export function App() {
     }
   }
 
+  async function handleImport(payload: {
+    format: 'csv' | 'json';
+    mode: 'replace' | 'upsert';
+    content: string;
+  }): Promise<{ ok: boolean; errors?: string[] }> {
+    const res = await fetch('/api/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const body = (await res.json()) as DashboardResponse & { error?: string; errors?: string[] };
+    if (!res.ok) {
+      return { ok: false, errors: body.errors ?? [body.error ?? 'Import failed'] };
+    }
+    setDashboard(body);
+    return { ok: true };
+  }
+
   if (!authChecked) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-sm text-slate-600">
@@ -257,6 +285,15 @@ export function App() {
                 )}
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => importDialogRef.current?.showModal()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+              Import / Export
+            </button>
 
             {health && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700">
@@ -363,14 +400,21 @@ export function App() {
       </main>
 
       {dashboard && (
-        <ShockDialog
-          key={dashboard.scenarioId}
-          dialogRef={shockDialogRef}
-          facilities={dashboard.dataset.facilities}
-          medicines={dashboard.dataset.medicines}
-          routes={dashboard.dataset.routes}
-          onSubmit={handleShock}
-        />
+        <>
+          <ShockDialog
+            key={dashboard.scenarioId}
+            dialogRef={shockDialogRef}
+            facilities={dashboard.dataset.facilities}
+            medicines={dashboard.dataset.medicines}
+            routes={dashboard.dataset.routes}
+            onSubmit={handleShock}
+          />
+          <ImportExportDialog
+            dialogRef={importDialogRef}
+            userRole={user.role}
+            onImport={handleImport}
+          />
+        </>
       )}
     </div>
   );

@@ -5,6 +5,7 @@ import { analyzeCoreIntelligence } from '../src/engine/briefings.js';
 import { validateTransferQuantity } from '../src/engine/redistribution.js';
 import { advanceSimulationDays } from '../src/engine/simulator.js';
 import { applyShockEvent } from '../src/engine/shocks.js';
+import { exportDatasetCsv, parseAndApplyImport } from '../src/engine/importExport.js';
 import { createClassicPreset } from '../src/data/classicPreset.js';
 import { createRegionalPreset } from '../src/data/regionalPreset.js';
 import { appendAuditEntry } from './audit.js';
@@ -61,6 +62,12 @@ const shockSchema = z.discriminatedUnion('type', [
     toFacilityId: z.string().min(1),
   }),
 ]);
+
+const importSchema = z.object({
+  format: z.enum(['csv', 'json']),
+  mode: z.enum(['replace', 'upsert']).default('replace'),
+  content: z.string().min(1),
+});
 
 export function createApp(env: AppEnv, store: Store): Hono {
   const app = new Hono();
@@ -383,6 +390,107 @@ export function createApp(env: AppEnv, store: Store): Hono {
     });
   });
 
+  app.post('/api/import', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = importSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid import payload', errors: ['Invalid request body'] }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = parseAndApplyImport(
+      parsed.data.format,
+      parsed.data.mode,
+      parsed.data.content,
+      state.dataset,
+    );
+
+    if (!result.ok) {
+      return c.json({ error: result.errors[0] ?? 'Validation failed', errors: result.errors }, 400);
+    }
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      result.dataset.currentSimDay,
+      actor,
+      'DATASET_IMPORTED',
+      `${parsed.data.format}-${parsed.data.mode}`,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      currentSimDay: result.dataset.currentSimDay,
+      dataset: result.dataset,
+      inTransit: parsed.data.mode === 'replace' ? [] : state.inTransit,
+      rejectedPairs: parsed.data.mode === 'replace' ? [] : state.rejectedPairs,
+      scheduledOrders: parsed.data.mode === 'replace' ? [] : state.scheduledOrders,
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.get('/api/export', requireAuth(env), (c) => {
+    const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
+    const state = store.getState();
+
+    if (format === 'csv') {
+      const csv = exportDatasetCsv(state.dataset);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-inventory.csv"',
+        },
+      });
+    }
+
+    const intelligence = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    return new Response(
+      JSON.stringify(
+        {
+          scenarioId: state.scenarioId,
+          currentSimDay: state.currentSimDay,
+          dataset: state.dataset,
+          inTransit: state.inTransit,
+          scheduledOrders: state.scheduledOrders,
+          auditLog: state.auditLog,
+          intelligence,
+        },
+        null,
+        2,
+      ),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-report.json"',
+        },
+      },
+    );
+  });
+
   app.post('/api/scenario/load', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
     const parsed = scenarioSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -433,6 +541,107 @@ export function createApp(env: AppEnv, store: Store): Hono {
     });
   });
 
+  app.post('/api/import', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = importSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid import payload', errors: ['Invalid request body'] }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = parseAndApplyImport(
+      parsed.data.format,
+      parsed.data.mode,
+      parsed.data.content,
+      state.dataset,
+    );
+
+    if (!result.ok) {
+      return c.json({ error: result.errors[0] ?? 'Validation failed', errors: result.errors }, 400);
+    }
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      result.dataset.currentSimDay,
+      actor,
+      'DATASET_IMPORTED',
+      `${parsed.data.format}-${parsed.data.mode}`,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      currentSimDay: result.dataset.currentSimDay,
+      dataset: result.dataset,
+      inTransit: parsed.data.mode === 'replace' ? [] : state.inTransit,
+      rejectedPairs: parsed.data.mode === 'replace' ? [] : state.rejectedPairs,
+      scheduledOrders: parsed.data.mode === 'replace' ? [] : state.scheduledOrders,
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.get('/api/export', requireAuth(env), (c) => {
+    const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
+    const state = store.getState();
+
+    if (format === 'csv') {
+      const csv = exportDatasetCsv(state.dataset);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-inventory.csv"',
+        },
+      });
+    }
+
+    const intelligence = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    return new Response(
+      JSON.stringify(
+        {
+          scenarioId: state.scenarioId,
+          currentSimDay: state.currentSimDay,
+          dataset: state.dataset,
+          inTransit: state.inTransit,
+          scheduledOrders: state.scheduledOrders,
+          auditLog: state.auditLog,
+          intelligence,
+        },
+        null,
+        2,
+      ),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-report.json"',
+        },
+      },
+    );
+  });
+
   app.post('/api/simulate/shock', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
     const parsed = shockSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -480,6 +689,107 @@ export function createApp(env: AppEnv, store: Store): Hono {
       auditLog: updated.auditLog,
       intelligence: nextIntel,
     });
+  });
+
+  app.post('/api/import', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = importSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid import payload', errors: ['Invalid request body'] }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = parseAndApplyImport(
+      parsed.data.format,
+      parsed.data.mode,
+      parsed.data.content,
+      state.dataset,
+    );
+
+    if (!result.ok) {
+      return c.json({ error: result.errors[0] ?? 'Validation failed', errors: result.errors }, 400);
+    }
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      result.dataset.currentSimDay,
+      actor,
+      'DATASET_IMPORTED',
+      `${parsed.data.format}-${parsed.data.mode}`,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      currentSimDay: result.dataset.currentSimDay,
+      dataset: result.dataset,
+      inTransit: parsed.data.mode === 'replace' ? [] : state.inTransit,
+      rejectedPairs: parsed.data.mode === 'replace' ? [] : state.rejectedPairs,
+      scheduledOrders: parsed.data.mode === 'replace' ? [] : state.scheduledOrders,
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.get('/api/export', requireAuth(env), (c) => {
+    const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
+    const state = store.getState();
+
+    if (format === 'csv') {
+      const csv = exportDatasetCsv(state.dataset);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-inventory.csv"',
+        },
+      });
+    }
+
+    const intelligence = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    return new Response(
+      JSON.stringify(
+        {
+          scenarioId: state.scenarioId,
+          currentSimDay: state.currentSimDay,
+          dataset: state.dataset,
+          inTransit: state.inTransit,
+          scheduledOrders: state.scheduledOrders,
+          auditLog: state.auditLog,
+          intelligence,
+        },
+        null,
+        2,
+      ),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-report.json"',
+        },
+      },
+    );
   });
 
   app.post(
@@ -649,6 +959,107 @@ export function createApp(env: AppEnv, store: Store): Hono {
     });
   });
 
+  app.post('/api/import', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = importSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid import payload', errors: ['Invalid request body'] }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = parseAndApplyImport(
+      parsed.data.format,
+      parsed.data.mode,
+      parsed.data.content,
+      state.dataset,
+    );
+
+    if (!result.ok) {
+      return c.json({ error: result.errors[0] ?? 'Validation failed', errors: result.errors }, 400);
+    }
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      result.dataset.currentSimDay,
+      actor,
+      'DATASET_IMPORTED',
+      `${parsed.data.format}-${parsed.data.mode}`,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      currentSimDay: result.dataset.currentSimDay,
+      dataset: result.dataset,
+      inTransit: parsed.data.mode === 'replace' ? [] : state.inTransit,
+      rejectedPairs: parsed.data.mode === 'replace' ? [] : state.rejectedPairs,
+      scheduledOrders: parsed.data.mode === 'replace' ? [] : state.scheduledOrders,
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.get('/api/export', requireAuth(env), (c) => {
+    const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
+    const state = store.getState();
+
+    if (format === 'csv') {
+      const csv = exportDatasetCsv(state.dataset);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-inventory.csv"',
+        },
+      });
+    }
+
+    const intelligence = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    return new Response(
+      JSON.stringify(
+        {
+          scenarioId: state.scenarioId,
+          currentSimDay: state.currentSimDay,
+          dataset: state.dataset,
+          inTransit: state.inTransit,
+          scheduledOrders: state.scheduledOrders,
+          auditLog: state.auditLog,
+          intelligence,
+        },
+        null,
+        2,
+      ),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-report.json"',
+        },
+      },
+    );
+  });
+
   app.post('/api/scenario/load', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
     const parsed = scenarioSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -699,6 +1110,107 @@ export function createApp(env: AppEnv, store: Store): Hono {
     });
   });
 
+  app.post('/api/import', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = importSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid import payload', errors: ['Invalid request body'] }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = parseAndApplyImport(
+      parsed.data.format,
+      parsed.data.mode,
+      parsed.data.content,
+      state.dataset,
+    );
+
+    if (!result.ok) {
+      return c.json({ error: result.errors[0] ?? 'Validation failed', errors: result.errors }, 400);
+    }
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      result.dataset.currentSimDay,
+      actor,
+      'DATASET_IMPORTED',
+      `${parsed.data.format}-${parsed.data.mode}`,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      currentSimDay: result.dataset.currentSimDay,
+      dataset: result.dataset,
+      inTransit: parsed.data.mode === 'replace' ? [] : state.inTransit,
+      rejectedPairs: parsed.data.mode === 'replace' ? [] : state.rejectedPairs,
+      scheduledOrders: parsed.data.mode === 'replace' ? [] : state.scheduledOrders,
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.get('/api/export', requireAuth(env), (c) => {
+    const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
+    const state = store.getState();
+
+    if (format === 'csv') {
+      const csv = exportDatasetCsv(state.dataset);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-inventory.csv"',
+        },
+      });
+    }
+
+    const intelligence = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    return new Response(
+      JSON.stringify(
+        {
+          scenarioId: state.scenarioId,
+          currentSimDay: state.currentSimDay,
+          dataset: state.dataset,
+          inTransit: state.inTransit,
+          scheduledOrders: state.scheduledOrders,
+          auditLog: state.auditLog,
+          intelligence,
+        },
+        null,
+        2,
+      ),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-report.json"',
+        },
+      },
+    );
+  });
+
   app.post('/api/simulate/shock', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
     const parsed = shockSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -746,6 +1258,107 @@ export function createApp(env: AppEnv, store: Store): Hono {
       auditLog: updated.auditLog,
       intelligence: nextIntel,
     });
+  });
+
+  app.post('/api/import', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const parsed = importSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid import payload', errors: ['Invalid request body'] }, 400);
+    }
+
+    const state = store.getState();
+    const actor = c.get('user');
+    const result = parseAndApplyImport(
+      parsed.data.format,
+      parsed.data.mode,
+      parsed.data.content,
+      state.dataset,
+    );
+
+    if (!result.ok) {
+      return c.json({ error: result.errors[0] ?? 'Validation failed', errors: result.errors }, 400);
+    }
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      result.dataset.currentSimDay,
+      actor,
+      'DATASET_IMPORTED',
+      `${parsed.data.format}-${parsed.data.mode}`,
+      result.summary,
+    );
+
+    store.setState({
+      ...state,
+      currentSimDay: result.dataset.currentSimDay,
+      dataset: result.dataset,
+      inTransit: parsed.data.mode === 'replace' ? [] : state.inTransit,
+      rejectedPairs: parsed.data.mode === 'replace' ? [] : state.rejectedPairs,
+      scheduledOrders: parsed.data.mode === 'replace' ? [] : state.scheduledOrders,
+      auditLog: nextAudit,
+    });
+
+    const updated = store.getState();
+    const nextIntel = analyzeCoreIntelligence(
+      updated.dataset,
+      updated.inTransit,
+      updated.rejectedPairs,
+      updated.scheduledOrders,
+    );
+    return c.json({
+      scenarioId: updated.scenarioId,
+      currentSimDay: updated.currentSimDay,
+      dataset: updated.dataset,
+      inTransit: updated.inTransit,
+      scheduledOrders: updated.scheduledOrders,
+      auditLog: updated.auditLog,
+      intelligence: nextIntel,
+    });
+  });
+
+  app.get('/api/export', requireAuth(env), (c) => {
+    const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
+    const state = store.getState();
+
+    if (format === 'csv') {
+      const csv = exportDatasetCsv(state.dataset);
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-inventory.csv"',
+        },
+      });
+    }
+
+    const intelligence = analyzeCoreIntelligence(
+      state.dataset,
+      state.inTransit,
+      state.rejectedPairs,
+      state.scheduledOrders,
+    );
+    return new Response(
+      JSON.stringify(
+        {
+          scenarioId: state.scenarioId,
+          currentSimDay: state.currentSimDay,
+          dataset: state.dataset,
+          inTransit: state.inTransit,
+          scheduledOrders: state.scheduledOrders,
+          auditLog: state.auditLog,
+          intelligence,
+        },
+        null,
+        2,
+      ),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="medpulse-report.json"',
+        },
+      },
+    );
   });
 
   // Protected RBAC probe used for operational permissions verification
