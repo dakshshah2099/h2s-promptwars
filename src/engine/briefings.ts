@@ -1,9 +1,11 @@
 import { forecastFacilityMedicine } from './forecast.js';
 import { analyzeExpiry } from './expiry.js';
+import { generateTransferProposals } from './redistribution.js';
 import type {
   DecisionBriefing,
   ExpiryRiskItem,
   FacilityMedicineForecast,
+  InTransitShipment,
   IntelligenceSnapshot,
   NetworkDataset,
 } from './types.js';
@@ -56,7 +58,11 @@ export function buildCoreBriefings(
   });
 }
 
-export function analyzeCoreIntelligence(dataset: NetworkDataset): IntelligenceSnapshot {
+export function analyzeCoreIntelligence(
+  dataset: NetworkDataset,
+  inTransit: InTransitShipment[] = [],
+  rejectedPairs: string[] = [],
+): IntelligenceSnapshot {
   const forecasts: FacilityMedicineForecast[] = [];
 
   for (const facility of dataset.facilities) {
@@ -80,12 +86,14 @@ export function analyzeCoreIntelligence(dataset: NetworkDataset): IntelligenceSn
   }
 
   const expiryRisks = analyzeExpiry(forecasts, dataset.medicines);
+  const proposals = generateTransferProposals(dataset, forecasts, inTransit, rejectedPairs);
   const briefings = buildCoreBriefings(forecasts, expiryRisks);
 
   return {
     currentSimDay: dataset.currentSimDay,
     forecasts,
     expiryRisks,
+    proposals,
     briefings,
     kpis: {
       criticalStockouts: forecasts.filter((f) => f.riskLevel === 'CRITICAL').length,
@@ -95,6 +103,7 @@ export function analyzeCoreIntelligence(dataset: NetworkDataset): IntelligenceSn
         expiryRisks.reduce((sum, e) => sum + e.wasteValue, 0).toFixed(2),
       ),
       totalOnHandUnits: forecasts.reduce((sum, f) => sum + f.onHandStock, 0),
+      potentialRescueUnits: proposals.reduce((sum, p) => sum + p.wasteUnitsRescued, 0),
     },
   };
 }

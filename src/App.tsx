@@ -4,6 +4,7 @@ import { LoginView, type AuthUser } from './components/LoginView.js';
 import { OverviewTab } from './components/OverviewTab.js';
 import { InventoryTab } from './components/InventoryTab.js';
 import { ExpiryTab } from './components/ExpiryTab.js';
+import { RedistributionTab } from './components/RedistributionTab.js';
 import type { IntelligenceSnapshot } from './engine/types.js';
 
 interface HealthStatus {
@@ -20,7 +21,7 @@ interface DashboardResponse {
   intelligence: IntelligenceSnapshot;
 }
 
-type ActiveTab = 'overview' | 'inventory' | 'expiry';
+type ActiveTab = 'overview' | 'inventory' | 'expiry' | 'redistribution';
 
 export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -146,6 +147,10 @@ export function App() {
                 id: 'expiry',
                 label: `Expiry Prevention (${dashboard?.intelligence.kpis.atRiskUnitsTotal ?? 0}u)`,
               },
+              {
+                id: 'redistribution',
+                label: `Redistribution (${dashboard?.intelligence.proposals.length ?? 0})`,
+              },
             ] as const
           ).map((tab) => (
             <button
@@ -177,8 +182,10 @@ export function App() {
           />
         ) : activeTab === 'inventory' ? (
           <InventoryTab forecasts={dashboard.intelligence.forecasts} />
-        ) : (
+        ) : activeTab === 'expiry' ? (
           <ExpiryTab expiryRisks={dashboard.intelligence.expiryRisks} />
+        ) : (
+          <RedistributionTab proposals={dashboard.intelligence.proposals} />
         )}
       </main>
     </div>

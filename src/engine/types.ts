@@ -115,10 +115,57 @@ export interface DecisionBriefing {
   counterfactual: string;
 }
 
+export interface TransferProposal {
+  id: string;
+  fromFacilityId: string;
+  fromFacilityName: string;
+  toFacilityId: string;
+  toFacilityName: string;
+  medicineId: string;
+  medicineName: string;
+  batchId: string;
+  quantity: number;
+  transitDays: number;
+  transportCost: number;
+  wasteUnitsRescued: number;
+  wasteValueRescued: number;
+  stockoutDaysSaved: number;
+  donorPreDays: number;
+  donorPostDays: number;
+  recipientPreDays: number;
+  recipientPostDays: number;
+  score: number;
+  constraints: {
+    coldChainOk: boolean;
+    shelfLifeOk: boolean;
+    donorSafeOk: boolean;
+    capacityOk: boolean;
+  };
+  reasoning: string;
+}
+
+export interface InTransitShipment {
+  id: string;
+  proposalId: string;
+  fromFacilityId: string;
+  fromFacilityName: string;
+  toFacilityId: string;
+  toFacilityName: string;
+  medicineId: string;
+  medicineName: string;
+  batchId: string;
+  quantity: number;
+  expiryDay: number;
+  dispatchedDay: number;
+  arrivalDay: number;
+  delayedDays: number;
+}
+
 export interface IntelligenceSnapshot {
   currentSimDay: number;
   forecasts: FacilityMedicineForecast[];
   expiryRisks: ExpiryRiskItem[];
+  proposals: TransferProposal[];
   briefings: DecisionBriefing[];
   kpis: {
     criticalStockouts: number;
@@ -126,5 +173,6 @@ export interface IntelligenceSnapshot {
     atRiskUnitsTotal: number;
     atRiskValueTotal: number;
     totalOnHandUnits: number;
+    potentialRescueUnits: number;
   };
 }
