@@ -1,0 +1,19 @@
+# MedPulse AI — Implementation Progress
+
+Tracking tracer-bullet slices under `.scratch/medpulse-platform/issues/`.
+
+| Slice | Title | Status | Notes |
+|---|---|---|---|
+| 01 | Workspace, Tooling, Minimal Env, Migrations, Health & App Shell | `done` | `tsc`, ESLint, Vitest (4/4), Playwright smoke (1/1) passing |
+| 02 | Demo Auth, Sessions & RBAC | `in-progress` | Blocked by 01 (parallel with 03) |
+| 03 | Domain Engine (Clock, Holt Forecast, FEFO, Classic Data) | `in-progress` | Blocked by 01 (parallel with 02) |
+| 04 | Core Dashboards on 3-Facility Classic Demo | `pending` | Blocked by 02, 03 |
+| 05 | Redistribution Optimizer & Read-Only Transfer Proposals | `pending` | Blocked by 03, 04 |
+| 06 | Transfer Approval Workflow, In-Transit Shipments & Shared Audit Service | `pending` | Blocked by 05 |
+| 07 | Interactive Network Flow Map | `pending` | Blocked by 05 |
+| 08 | Intelligent Procurement Planning with Redistribution Netting | `pending` | Blocked by 06 |
+| 09 | Time-Step Simulator | `pending` | Blocked by 06, 08 |
+| 10 | Disruption Shock Injector & 6-Facility Regional Grid | `pending` | Blocked by 09 |
+| 11 | Flat CSV & Hierarchical JSON Import/Export | `pending` | Blocked by 08 |
+| 12 | Prod Auth (SMTP OTP, Google OAuth & Allowlists) | `pending` | Blocked by 02 |
+| 13 | Cross-Slice Regression, A11y/Design Audit & Demo Script | `pending` | Blocked by 07, 10, 11, 12 |
