@@ -370,22 +370,26 @@ export function NetworkFlowMap({
               >
                 <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#15803D" />
               </marker>
+              <pattern id="map-grid" width="72" height="72" patternUnits="userSpaceOnUse">
+                <path
+                  d="M 72 0 L 0 0 0 72"
+                  fill="none"
+                  stroke="#EDE7DB"
+                  strokeWidth="1"
+                />
+              </pattern>
             </defs>
 
             <g
               transform={`translate(${fitCx} ${fitCy}) scale(${zoom}) translate(${-fitCx + pan.x} ${-fitCy + pan.y})`}
             >
-              {[-240, -100, 40, 180, 320, 460, 600, 740, 880].map((x) => (
-                <line
-                  key={x}
-                  x1={x}
-                  y1={-300}
-                  x2={x}
-                  y2={height + 300}
-                  stroke="#F1EDE4"
-                  strokeWidth="1"
-                />
-              ))}
+              <rect
+                x={-800}
+                y={-800}
+                width={width + 1600}
+                height={height + 1600}
+                fill="url(#map-grid)"
+              />
 
               {/* Base routes */}
               {baseRoutes.map((r) => {
