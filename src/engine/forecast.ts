@@ -175,7 +175,8 @@ export function classifyRisk(
 ): StockoutRiskLevel {
   if (daysOfSupply < 5 || daysOfSupply < leadTimeDays) return 'CRITICAL';
   if (daysOfSupply < 10) return 'WARNING';
-  if (daysOfSupply > 25 || atRiskStock > 0) return 'SURPLUS';
+  if (daysOfSupply > 25) return 'SURPLUS';
+  if (atRiskStock > 0) return daysOfSupply < 14 ? 'WARNING' : 'SURPLUS';
   return 'HEALTHY';
 }
 

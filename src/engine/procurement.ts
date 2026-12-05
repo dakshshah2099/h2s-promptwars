@@ -30,16 +30,34 @@ export function generateProcurementPlan(
       f.avgDailyDemand * (leadTimeDays + REVIEW_COVERAGE_DAYS) + safetyStock,
     );
 
+    const arrivesInTime = (arrivalDay: number) =>
+      f.predictedStockoutDay === null || arrivalDay <= Math.ceil(f.predictedStockoutDay);
+
     const inTransitInbound = inTransit
-      .filter((s) => s.toFacilityId === f.facilityId && s.medicineId === med.id)
+      .filter(
+        (s) =>
+          s.toFacilityId === f.facilityId &&
+          s.medicineId === med.id &&
+          arrivesInTime(s.arrivalDay),
+      )
       .reduce((sum, s) => sum + s.quantity, 0);
 
     const pendingRedistributionInbound = proposals
-      .filter((p) => p.toFacilityId === f.facilityId && p.medicineId === med.id)
+      .filter(
+        (p) =>
+          p.toFacilityId === f.facilityId &&
+          p.medicineId === med.id &&
+          arrivesInTime(dataset.currentSimDay + p.transitDays),
+      )
       .reduce((sum, p) => sum + p.quantity, 0);
 
     const scheduledPoInbound = scheduledOrders
-      .filter((po) => po.facilityId === f.facilityId && po.medicineId === med.id)
+      .filter(
+        (po) =>
+          po.facilityId === f.facilityId &&
+          po.medicineId === med.id &&
+          arrivesInTime(po.arrivalDay),
+      )
       .reduce((sum, po) => sum + po.quantity, 0);
 
     const netPosition = Number(

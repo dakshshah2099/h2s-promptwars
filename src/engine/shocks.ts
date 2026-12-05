@@ -7,7 +7,8 @@ import type {
 export type ShockPayload =
   | { type: 'DEMAND_SPIKE'; medicineId?: string; facilityId?: string; multiplier?: number }
   | { type: 'SUPPLIER_DELAY'; medicineId: string; extraDays?: number }
-  | { type: 'ROUTE_DISRUPTION'; fromFacilityId: string; toFacilityId: string };
+  | { type: 'ROUTE_DISRUPTION'; fromFacilityId: string; toFacilityId: string }
+  | { type: 'BATCH_SPOILAGE'; facilityId?: string; medicineId?: string; spoilageFraction?: number };
 
 export interface ShockResult {
   dataset: NetworkDataset;
@@ -63,6 +64,29 @@ export function applyShockEvent(
       scheduledOrders: nextOrders,
       delayedShipmentsCount: 0,
       summary: `Injected Supplier Delay (+${extra}d lead time) on ${shock.medicineId}`,
+    };
+  }
+
+  if (shock.type === 'BATCH_SPOILAGE') {
+    const fraction = Math.min(1, Math.max(0.05, shock.spoilageFraction ?? 0.5));
+    let spoiledUnits = 0;
+    const nextBatches = dataset.batches
+      .map((b) => {
+        const matchFac = !shock.facilityId || b.facilityId === shock.facilityId;
+        const matchMed = !shock.medicineId || b.medicineId === shock.medicineId;
+        if (!matchFac || !matchMed || b.quantity <= 0) return b;
+        const loss = Math.min(b.quantity, Math.max(1, Math.round(b.quantity * fraction)));
+        spoiledUnits += loss;
+        return { ...b, quantity: b.quantity - loss };
+      })
+      .filter((b) => b.quantity > 0);
+
+    return {
+      dataset: { ...dataset, batches: nextBatches },
+      inTransit,
+      scheduledOrders,
+      delayedShipmentsCount: 0,
+      summary: `Batch Spoilage destroyed ${spoiledUnits}u (${Math.round(fraction * 100)}%) at ${shock.facilityId ?? 'all facilities'} / ${shock.medicineId ?? 'all medicines'}`,
     };
   }
 
