@@ -9,6 +9,7 @@ import type {
 const DONOR_SAFETY_DAYS = 10;
 const RECIPIENT_TARGET_DAYS = 18;
 const RECIPIENT_TRIGGER_DAYS = 14;
+const MIN_TRANSFER_LEG_UNITS = 2;
 const CRITICALITY_WEIGHT = {
   LIFE_SAVING: 3,
   ESSENTIAL: 2,
@@ -21,7 +22,6 @@ export function generateTransferProposals(
   inTransit: InTransitShipment[] = [],
   rejectedPairs: string[] = [],
 ): TransferProposal[] {
-  const medMap = new Map(dataset.medicines.map((m) => [m.id, m]));
   const facilityMap = new Map(dataset.facilities.map((f) => [f.id, f]));
   const rejectedSet = new Set(rejectedPairs);
   const proposals: TransferProposal[] = [];
@@ -145,7 +145,7 @@ export function generateTransferProposals(
               recipientConsumableBeforeExpiry,
               recHeadroom,
             );
-            if (qty < 1) continue;
+            if (qty < MIN_TRANSFER_LEG_UNITS) continue;
 
             const atRiskUsed = Math.min(qty, bp.atRiskRemaining);
             const wasteValueRescued = Number((atRiskUsed * med.unitCost).toFixed(2));
@@ -235,7 +235,6 @@ export function generateTransferProposals(
     }
   }
 
-  void medMap;
   return proposals.sort((a, b) => b.score - a.score);
 }
 

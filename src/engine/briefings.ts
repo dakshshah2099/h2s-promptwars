@@ -106,7 +106,7 @@ export function analyzeCoreIntelligence(
       const record = dataset.consumption.find(
         (c) => c.facilityId === facility.id && c.medicineId === medicine.id,
       );
-      if (batches.length === 0 && !record) continue;
+      if (!batches.some((b) => b.quantity > 0) && !record) continue;
       forecasts.push(
         forecastFacilityMedicine(
           facility,
