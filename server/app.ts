@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { analyzeCoreIntelligence } from '../src/engine/briefings.js';
 import type { AppEnv } from './env.js';
 import type { Store } from './store.js';
 import {
@@ -97,6 +98,17 @@ export function createApp(env: AppEnv, store: Store): Hono {
   app.post('/api/auth/logout', (c) => {
     clearSessionCookie(c);
     return c.json({ ok: true });
+  });
+
+  app.get('/api/dashboard', requireAuth(env), (c) => {
+    const state = store.getState();
+    const intelligence = analyzeCoreIntelligence(state.dataset);
+    return c.json({
+      scenarioId: state.scenarioId,
+      currentSimDay: state.currentSimDay,
+      dataset: state.dataset,
+      intelligence,
+    });
   });
 
   // Protected RBAC probe used for operational permissions verification

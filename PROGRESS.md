@@ -7,8 +7,8 @@ Tracking tracer-bullet slices under `.scratch/medpulse-platform/issues/`.
 | 01 | Workspace, Tooling, Minimal Env, Migrations, Health & App Shell | `done` | `tsc`, ESLint, Vitest (4/4), Playwright smoke (1/1) passing |
 | 02 | Demo Auth, Sessions & RBAC | `done` | `tsc`, ESLint, Vitest (3/3 auth tests), Playwright smoke passing |
 | 03 | Domain Engine (Clock, Holt Forecast, FEFO, Classic Data) | `done` | `tsc`, ESLint, Vitest (3/3 engine tests) passing |
-| 04 | Core Dashboards on 3-Facility Classic Demo | `in-progress` | Blocked by 02, 03 |
-| 05 | Redistribution Optimizer & Read-Only Transfer Proposals | `pending` | Blocked by 03, 04 |
+| 04 | Core Dashboards on 3-Facility Classic Demo | `done` | `tsc`, ESLint, Vitest (1/1), Playwright smoke passing |
+| 05 | Redistribution Optimizer & Read-Only Transfer Proposals | `in-progress` | Blocked by 03, 04 |
 | 06 | Transfer Approval Workflow, In-Transit Shipments & Shared Audit Service | `pending` | Blocked by 05 |
 | 07 | Interactive Network Flow Map | `pending` | Blocked by 05 |
 | 08 | Intelligent Procurement Planning with Redistribution Netting | `pending` | Blocked by 06 |

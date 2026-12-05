@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Activity, LogOut, ShieldCheck } from 'lucide-react';
 import { LoginView, type AuthUser } from './components/LoginView.js';
+import { OverviewTab } from './components/OverviewTab.js';
+import { InventoryTab } from './components/InventoryTab.js';
+import { ExpiryTab } from './components/ExpiryTab.js';
+import type { IntelligenceSnapshot } from './engine/types.js';
 
 interface HealthStatus {
   status: string;
@@ -10,10 +14,29 @@ interface HealthStatus {
   currentSimDay: number;
 }
 
+interface DashboardResponse {
+  scenarioId: string;
+  currentSimDay: number;
+  intelligence: IntelligenceSnapshot;
+}
+
+type ActiveTab = 'overview' | 'inventory' | 'expiry';
+
 export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [selectedChartKey, setSelectedChartKey] = useState('fac-a::med-x');
+
+  const loadDashboard = useCallback(async () => {
+    const res = await fetch('/api/dashboard');
+    if (res.ok) {
+      const data = (await res.json()) as DashboardResponse;
+      setDashboard(data);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -37,6 +60,14 @@ export function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (user) {
+      void loadDashboard();
+    } else {
+      setDashboard(null);
+    }
+  }, [user, loadDashboard]);
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -70,13 +101,18 @@ export function App() {
             <h1 className="text-base font-semibold tracking-tight text-slate-900">
               MedPulse AI
             </h1>
+            {dashboard && (
+              <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 tabular-nums">
+                {dashboard.scenarioId} · Day {dashboard.currentSimDay}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
             {health && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700 tabular-nums">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                System Ready · Day {health.currentSimDay} · {health.authMode.toUpperCase()}
+                {health.authMode.toUpperCase()}
               </span>
             )}
 
@@ -97,20 +133,53 @@ export function App() {
             </button>
           </div>
         </div>
+
+        <nav
+          aria-label="Workspace views"
+          className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-6 pb-3"
+        >
+          {(
+            [
+              { id: 'overview', label: 'Overview & AI Briefings' },
+              { id: 'inventory', label: 'Inventory & Stockouts' },
+              {
+                id: 'expiry',
+                label: `Expiry Prevention (${dashboard?.intelligence.kpis.atRiskUnitsTotal ?? 0}u)`,
+              },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-8">
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
-          <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-            Medicine Supply Intelligence Workspace
-          </h2>
-          <p className="mt-2 max-w-[70ch] text-sm text-slate-600">
-            Signed in as <strong>{user.name}</strong> ({user.role}).
-            {user.role === 'PHARMACIST'
-              ? ' Read-only operational view active.'
-              : ' Operational approvals enabled.'}
-          </p>
-        </section>
+      <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-6">
+        {!dashboard ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+            Loading supply intelligence…
+          </div>
+        ) : activeTab === 'overview' ? (
+          <OverviewTab
+            intelligence={dashboard.intelligence}
+            selectedChartKey={selectedChartKey}
+            onSelectChartKey={setSelectedChartKey}
+          />
+        ) : activeTab === 'inventory' ? (
+          <InventoryTab forecasts={dashboard.intelligence.forecasts} />
+        ) : (
+          <ExpiryTab expiryRisks={dashboard.intelligence.expiryRisks} />
+        )}
       </main>
     </div>
   );

@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppEnv } from './env.js';
 import { createSeededDemoUsers, type StoredUser } from './auth.js';
+import { createClassicPreset } from '../src/data/classicPreset.js';
+import type { NetworkDataset } from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export interface StoreState {
   schemaVersion: number;
@@ -11,6 +13,7 @@ export interface StoreState {
   currentSimDay: number;
   seeded: boolean;
   users: StoredUser[];
+  dataset: NetworkDataset;
 }
 
 export interface Store {
@@ -33,13 +36,21 @@ function migrateToLatest(raw: Record<string, unknown>, env: AppEnv): StoreState 
         ? createSeededDemoUsers()
         : [];
 
+  const scenarioId =
+    raw.scenarioId === 'regional-6-facility' ? 'regional-6-facility' : 'classic-3-facility';
+  const currentSimDay = typeof raw.currentSimDay === 'number' ? raw.currentSimDay : 0;
+  const dataset =
+    raw.dataset && typeof raw.dataset === 'object'
+      ? (raw.dataset as NetworkDataset)
+      : { ...createClassicPreset(), currentSimDay };
+
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
-    scenarioId:
-      raw.scenarioId === 'regional-6-facility' ? 'regional-6-facility' : 'classic-3-facility',
-    currentSimDay: typeof raw.currentSimDay === 'number' ? raw.currentSimDay : 0,
+    scenarioId,
+    currentSimDay,
     seeded: typeof raw.seeded === 'boolean' ? raw.seeded : true,
     users,
+    dataset,
   };
 }
 
@@ -58,12 +69,14 @@ export function initStore(env: AppEnv): Store {
     if (!env.AUTO_SEED) {
       throw new Error(`Store file missing at ${filePath} and AUTO_SEED=false`);
     }
+    const dataset = createClassicPreset();
     state = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       scenarioId: env.DEFAULT_SCENARIO,
       currentSimDay: 0,
       seeded: true,
       users: env.AUTH_MODE === 'demo' ? createSeededDemoUsers() : [],
+      dataset,
     };
     writeAtomic(filePath, state);
   } else {

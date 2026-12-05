@@ -4,9 +4,9 @@
 
 **Blocked by:** 02 (Demo Auth, Sessions & RBAC), 03 (Domain Engine)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Protected dashboard API serves current network state and freshly evaluated forecasts, expiry alerts, KPIs, and **Decision Briefings** for the seeded 3-**Facility** classic demo.
-- [ ] Overview displays KPI summary cards, prioritized **Decision Briefings** explaining Facility A's 4-day `Medicine X` risk and Facility B's expiring **At-Risk Stock**, and an interactive 14-day depletion chart with confidence bands and stockout threshold line.
-- [ ] Inventory Matrix and Expiry Prevention views render semantic HTML tables inside `@container`-queried responsive wrappers with sticky headers, tabular numerals, and **Batch**-level drill-down details.
-- [ ] Definition of Done verified: `tsc --noEmit`, ESLint, Vitest (authenticated dashboard API contract), and Playwright CLI smoke test (sign in, verify 3-**Facility** KPIs, switch tabs, inspect **Batch** expiry details) pass.
+- [x] Protected dashboard API serves current network state and freshly evaluated forecasts, expiry alerts, KPIs, and **Decision Briefings** for the seeded 3-**Facility** classic demo.
+- [x] Overview displays KPI summary cards, prioritized **Decision Briefings** explaining Facility A's 4-day `Medicine X` risk and Facility B's expiring **At-Risk Stock**, and an interactive 14-day depletion chart with confidence bands and stockout threshold line.
+- [x] Inventory Matrix and Expiry Prevention views render semantic HTML tables inside `@container`-queried responsive wrappers with sticky headers, tabular numerals, and **Batch**-level drill-down details.
+- [x] Definition of Done verified: `tsc --noEmit`, ESLint, Vitest (authenticated dashboard API contract), and Playwright CLI smoke test (sign in, verify 3-**Facility** KPIs, switch tabs, inspect **Batch** expiry details) pass.
