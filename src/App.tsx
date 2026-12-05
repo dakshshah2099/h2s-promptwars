@@ -6,7 +6,12 @@ import { InventoryTab } from './components/InventoryTab.js';
 import { ExpiryTab } from './components/ExpiryTab.js';
 import { RedistributionTab } from './components/RedistributionTab.js';
 import { AuditTab } from './components/AuditTab.js';
-import type { AuditLogEntry, InTransitShipment, IntelligenceSnapshot } from './engine/types.js';
+import type {
+  AuditLogEntry,
+  InTransitShipment,
+  IntelligenceSnapshot,
+  NetworkDataset,
+} from './engine/types.js';
 
 interface HealthStatus {
   status: string;
@@ -19,6 +24,7 @@ interface HealthStatus {
 interface DashboardResponse {
   scenarioId: string;
   currentSimDay: number;
+  dataset: NetworkDataset;
   inTransit: InTransitShipment[];
   auditLog: AuditLogEntry[];
   intelligence: IntelligenceSnapshot;
@@ -201,6 +207,9 @@ export function App() {
         ) : activeTab === 'overview' ? (
           <OverviewTab
             intelligence={dashboard.intelligence}
+            facilities={dashboard.dataset.facilities}
+            routes={dashboard.dataset.routes}
+            inTransit={dashboard.inTransit}
             selectedChartKey={selectedChartKey}
             onSelectChartKey={setSelectedChartKey}
           />

@@ -1,9 +1,18 @@
 import { AlertTriangle, CheckCircle2, Clock, Package } from 'lucide-react';
-import type { IntelligenceSnapshot } from '../engine/types.js';
+import type {
+  Facility,
+  InTransitShipment,
+  IntelligenceSnapshot,
+  TransportRoute,
+} from '../engine/types.js';
 import { DepletionChart } from './DepletionChart.js';
+import { NetworkFlowMap } from './NetworkFlowMap.js';
 
 interface OverviewTabProps {
   intelligence: IntelligenceSnapshot;
+  facilities: Facility[];
+  routes: TransportRoute[];
+  inTransit: InTransitShipment[];
   selectedChartKey: string;
   onSelectChartKey: (key: string) => void;
 }
@@ -16,6 +25,9 @@ const SEVERITY_BADGE: Record<'CRITICAL' | 'WARNING' | 'INFO', string> = {
 
 export function OverviewTab({
   intelligence,
+  facilities,
+  routes,
+  inTransit,
   selectedChartKey,
   onSelectChartKey,
 }: OverviewTabProps) {
@@ -72,6 +84,14 @@ export function OverviewTab({
           </p>
         </div>
       </div>
+
+      <NetworkFlowMap
+        facilities={facilities}
+        routes={routes}
+        forecasts={forecasts}
+        proposals={intelligence.proposals}
+        inTransit={inTransit}
+      />
 
       <DepletionChart
         forecasts={forecasts}
