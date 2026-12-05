@@ -16,6 +16,51 @@ interface NetworkFlowMapProps {
   inTransit: InTransitShipment[];
 }
 
+interface CorridorGroup {
+  key: string;
+  fromFacilityId: string;
+  fromFacilityName: string;
+  toFacilityId: string;
+  toFacilityName: string;
+  items: TransferProposal[];
+  totalUnits: number;
+}
+
+function buildTrimmedArc(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  curveOffset: number,
+  startTrim = 24,
+  endTrim = 27,
+): { d: string; labelX: number; labelY: number } {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.max(1, Math.hypot(dx, dy));
+  const ux = dx / dist;
+  const uy = dy / dist;
+  // Normal perpendicular to directed edge (always curves consistently to the right of travel)
+  const nx = -uy;
+  const ny = ux;
+
+  const sx = from.x + ux * startTrim + nx * (curveOffset * 0.25);
+  const sy = from.y + uy * startTrim + ny * (curveOffset * 0.25);
+  const ex = to.x - ux * endTrim + nx * (curveOffset * 0.25);
+  const ey = to.y - uy * endTrim + ny * (curveOffset * 0.25);
+
+  const cx = (from.x + to.x) / 2 + nx * curveOffset;
+  const cy = (from.y + to.y) / 2 + ny * curveOffset;
+
+  // Quadratic Bezier midpoint at t = 0.5
+  const labelX = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+  const labelY = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+
+  return {
+    d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+    labelX,
+    labelY,
+  };
+}
+
 export function NetworkFlowMap({
   facilities,
   routes,
@@ -24,7 +69,8 @@ export function NetworkFlowMap({
   inTransit,
 }: NetworkFlowMapProps) {
   const [selectedId, setSelectedId] = useState<string>(facilities[0]?.id ?? '');
-  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const [selectedCorridorKey, setSelectedCorridorKey] = useState<string | null>(null);
+  const [focusedOnly, setFocusedOnly] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -54,11 +100,11 @@ export function NetworkFlowMap({
 
   if (facilities.length === 0) return null;
 
-  const width = 580;
-  const height = 285;
-  const cx = 275;
-  const cy = 142;
-  const radius = facilities.length <= 3 ? 95 : 112;
+  const width = 640;
+  const height = 310;
+  const cx = 320;
+  const cy = 155;
+  const radius = facilities.length <= 3 ? 105 : 120;
 
   const coords = new Map<string, { x: number; y: number }>();
   facilities.forEach((f, idx) => {
@@ -68,6 +114,28 @@ export function NetworkFlowMap({
       y: cy + Math.sin(angle) * radius,
     });
   });
+
+  // Group proposals by directed (from -> to) corridor so parallel medicines never overlap
+  const corridorMap = new Map<string, CorridorGroup>();
+  for (const p of proposals) {
+    const key = `${p.fromFacilityId}::${p.toFacilityId}`;
+    const existing = corridorMap.get(key);
+    if (existing) {
+      existing.items.push(p);
+      existing.totalUnits += p.quantity;
+    } else {
+      corridorMap.set(key, {
+        key,
+        fromFacilityId: p.fromFacilityId,
+        fromFacilityName: p.fromFacilityName,
+        toFacilityId: p.toFacilityId,
+        toFacilityName: p.toFacilityName,
+        items: [p],
+        totalUnits: p.quantity,
+      });
+    }
+  }
+  const corridors = Array.from(corridorMap.values());
 
   function getFacilityStatus(facId: string): 'CRITICAL' | 'WARNING' | 'HEALTHY' {
     const facForecasts = forecasts.filter((f) => f.facilityId === facId);
@@ -93,7 +161,7 @@ export function NetworkFlowMap({
 
   function focusFacility(facId: string) {
     setSelectedId(facId);
-    setSelectedProposalId(null);
+    setSelectedCorridorKey(null);
     const pos = coords.get(facId);
     if (pos) {
       setPan({ x: cx - pos.x, y: cy - pos.y });
@@ -135,26 +203,54 @@ export function NetworkFlowMap({
   const facForecasts = forecasts.filter((f) => f.facilityId === activeFacility.id);
   const outbound = proposals.filter((p) => p.fromFacilityId === activeFacility.id);
   const inbound = proposals.filter((p) => p.toFacilityId === activeFacility.id);
-  const activeProposal = selectedProposalId
-    ? proposals.find((p) => p.id === selectedProposalId) ?? null
+  const activeCorridor = selectedCorridorKey
+    ? corridors.find((c) => c.key === selectedCorridorKey) ?? null
     : null;
+
+  // Deduplicate undirected base routes to avoid double-drawing A-B and B-A hairlines
+  const renderedBasePairs = new Set<string>();
+  const baseRoutes = routes.filter((r) => {
+    const pair = [r.fromFacilityId, r.toFacilityId].sort().join('::');
+    if (renderedBasePairs.has(pair) && !r.disrupted) return false;
+    renderedBasePairs.add(pair);
+    return true;
+  });
+
+  const visibleCorridors = focusedOnly
+    ? corridors.filter(
+        (c) =>
+          c.fromFacilityId === activeFacility.id || c.toFacilityId === activeFacility.id,
+      )
+    : corridors;
 
   return (
     <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD3] pb-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD3] pb-3.5">
         <div>
           <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
             Orienteering Facility &amp; Course Map
           </h2>
           <p className="text-[11px] text-[#57534E]">
-            Drag to pan, scroll or use controls to zoom, click any control node or course leg to
-            inspect
+            Directed course arrows show donor → recipient flow. Drag to pan, scroll to zoom, click
+            any node or pill to inspect.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-4 text-[11px] font-medium text-[#57534E]">
+
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#57534E]">
+          <button
+            type="button"
+            onClick={() => setFocusedOnly((v) => !v)}
+            className={`rounded-full border px-2.5 py-0.5 font-semibold transition-colors ${
+              focusedOnly
+                ? 'border-[#7B2CBF] bg-[#7B2CBF] text-white'
+                : 'border-[#D4CBBC] bg-[#F4F1EA] text-[#1C1917] hover:border-[#7B2CBF]'
+            }`}
+          >
+            {focusedOnly ? 'Focused Facility Legs' : 'All Corridors'}
+          </button>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-0.5 w-4 bg-[#7B2CBF]" aria-hidden="true" />
-            Course Leg (Proposed)
+            Proposed
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
@@ -168,14 +264,13 @@ export function NetworkFlowMap({
               className="h-0.5 w-4 border-b-2 border-dashed border-[#DC2626]"
               aria-hidden="true"
             />
-            Disrupted Route
+            Disrupted
           </span>
         </div>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.45fr_1fr]">
         <div className="relative overflow-hidden overscroll-contain rounded-lg border border-[#E5DFD3] bg-[#FBFBF9]">
-          {/* Map zoom & recenter controls */}
           <div className="absolute left-3 top-3 z-10 flex flex-col overflow-hidden rounded-lg border border-[#D4CBBC] bg-white">
             <button
               type="button"
@@ -223,36 +318,35 @@ export function NetworkFlowMap({
               <marker
                 id="arrow-course"
                 viewBox="0 0 10 10"
-                refX="8"
+                refX="9"
                 refY="5"
-                markerWidth="5.5"
-                markerHeight="5.5"
-                orient="auto-start-reverse"
+                markerWidth="6.5"
+                markerHeight="6.5"
+                orient="auto"
               >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#7B2CBF" />
+                <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#7B2CBF" />
               </marker>
               <marker
                 id="arrow-transit"
                 viewBox="0 0 10 10"
-                refX="8"
+                refX="9"
                 refY="5"
-                markerWidth="5.5"
-                markerHeight="5.5"
-                orient="auto-start-reverse"
+                markerWidth="6.5"
+                markerHeight="6.5"
+                orient="auto"
               >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#15803D" />
+                <path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#15803D" />
               </marker>
             </defs>
 
             <g
               transform={`translate(${cx} ${cy}) scale(${zoom}) translate(${-cx + pan.x} ${-cy + pan.y})`}
             >
-              {/* Whisper-quiet topographic contour rings & construction gridlines */}
-              {[65, 115, 165, 220, 280].map((r) => (
+              {[75, 130, 185, 245].map((r) => (
                 <ellipse
                   key={r}
-                  cx={cx + 28}
-                  cy={cy - 10}
+                  cx={cx + 24}
+                  cy={cy - 8}
                   rx={r * 1.35}
                   ry={r * 0.72}
                   fill="none"
@@ -260,7 +354,7 @@ export function NetworkFlowMap({
                   strokeWidth="1"
                 />
               ))}
-              {[-60, 60, 180, 300, 420, 540].map((x) => (
+              {[-60, 80, 220, 360, 500, 640].map((x) => (
                 <line
                   key={x}
                   x1={x}
@@ -273,7 +367,7 @@ export function NetworkFlowMap({
               ))}
 
               {/* Base routes */}
-              {routes.map((r) => {
+              {baseRoutes.map((r) => {
                 const from = coords.get(r.fromFacilityId);
                 const to = coords.get(r.toFacilityId);
                 if (!from || !to) return null;
@@ -284,91 +378,93 @@ export function NetworkFlowMap({
                     y1={from.y}
                     x2={to.x}
                     y2={to.y}
-                    stroke={r.disrupted ? '#dc2626' : '#d4cbbc'}
+                    stroke={r.disrupted ? '#dc2626' : '#E2DACB'}
                     strokeWidth={r.disrupted ? 1.8 : 1}
                     strokeDasharray={r.disrupted ? '4 4' : undefined}
                   />
                 );
               })}
 
-              {/* Course-Purple proposed transfer legs */}
-              {proposals.map((p, i) => {
-                const from = coords.get(p.fromFacilityId);
-                const to = coords.get(p.toFacilityId);
+              {/* Aggregated directed Course-Purple corridors */}
+              {visibleCorridors.map((c) => {
+                const from = coords.get(c.fromFacilityId);
+                const to = coords.get(c.toFacilityId);
                 if (!from || !to) return null;
-                const dx = to.x - from.x;
-                const dy = to.y - from.y;
-                const len = Math.max(1, Math.hypot(dx, dy));
-                const nx = -dy / len;
-                const ny = dx / len;
-                const offset = (i % 2 === 0 ? 1 : -1) * (24 + Math.floor(i / 2) * 14);
-                const mx = (from.x + to.x) / 2 + nx * offset;
-                const my = (from.y + to.y) / 2 + ny * offset;
+
+                // Always curve to the right of travel direction so A->B and B->A never collide
+                const arc = buildTrimmedArc(from, to, 34);
+                const isSelected = selectedCorridorKey === c.key;
                 const isRelated =
-                  selectedProposalId === p.id ||
-                  (!selectedProposalId &&
-                    (p.fromFacilityId === activeFacility.id ||
-                      p.toFacilityId === activeFacility.id));
+                  isSelected ||
+                  (!selectedCorridorKey &&
+                    (c.fromFacilityId === activeFacility.id ||
+                      c.toFacilityId === activeFacility.id));
+
+                const pillLabel =
+                  c.items.length === 1
+                    ? `${c.totalUnits}u ${c.items[0]!.medicineName.replace('Medicine ', '')}`
+                    : `${c.items.length} legs · ${c.totalUnits}u`;
+                const pillWidth = Math.max(54, pillLabel.length * 6.2 + 12);
+
                 return (
                   <g
-                    key={p.id}
-                    opacity={isRelated ? 1 : 0.45}
+                    key={c.key}
+                    opacity={isRelated ? 1 : 0.35}
                     role="button"
                     tabIndex={0}
-                    aria-label={`Inspect transfer ${p.quantity}u ${p.medicineName} from ${p.fromFacilityName} to ${p.toFacilityName}`}
+                    aria-label={`Inspect corridor ${c.fromFacilityName} to ${c.toFacilityName}: ${pillLabel}`}
                     onClick={() => {
-                      if (!dragState.current.moved) setSelectedProposalId(p.id);
+                      if (!dragState.current.moved) setSelectedCorridorKey(c.key);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        setSelectedProposalId(p.id);
+                        setSelectedCorridorKey(c.key);
                       }
                     }}
                     className="cursor-pointer outline-none"
                   >
                     <path
-                      d={`M ${from.x} ${from.y} Q ${mx} ${my} ${to.x} ${to.y}`}
+                      d={arc.d}
                       fill="none"
                       stroke="#7B2CBF"
-                      strokeWidth={isRelated ? '2.6' : '1.8'}
+                      strokeWidth={isRelated ? '2.4' : '1.6'}
                       markerEnd="url(#arrow-course)"
                     />
                     <rect
-                      x={mx - 26}
-                      y={my - 9}
-                      width="52"
+                      x={arc.labelX - pillWidth / 2}
+                      y={arc.labelY - 9}
+                      width={pillWidth}
                       height="17"
                       rx="8.5"
-                      fill={selectedProposalId === p.id ? '#7B2CBF' : '#F5EEFC'}
+                      fill={isSelected ? '#7B2CBF' : '#F5EEFC'}
                       stroke="#7B2CBF"
                       strokeWidth="1"
                     />
                     <text
-                      x={mx}
-                      y={my + 2.5}
+                      x={arc.labelX}
+                      y={arc.labelY + 2.5}
                       textAnchor="middle"
                       className={`text-[9.5px] font-bold tabular-nums ${
-                        selectedProposalId === p.id ? 'fill-white' : 'fill-[#6B21A8]'
+                        isSelected ? 'fill-white' : 'fill-[#6B21A8]'
                       }`}
                     >
-                      {p.quantity}u {p.medicineName.replace('Medicine ', '')}
+                      {pillLabel}
                     </text>
                   </g>
                 );
               })}
 
-              {/* In-Transit shipments */}
+              {/* Directed In-Transit shipments */}
               {inTransit.map((s) => {
                 const from = coords.get(s.fromFacilityId);
                 const to = coords.get(s.toFacilityId);
                 if (!from || !to) return null;
-                const mx = (from.x + to.x) / 2;
-                const my = (from.y + to.y) / 2 + 16;
+                const arc = buildTrimmedArc(from, to, -26);
                 return (
                   <path
                     key={s.id}
-                    d={`M ${from.x} ${from.y} Q ${mx} ${my} ${to.x} ${to.y}`}
+                    d={arc.d}
                     fill="none"
                     stroke="#15803D"
                     strokeWidth="2.4"
@@ -383,7 +479,7 @@ export function NetworkFlowMap({
                 const pos = coords.get(f.id);
                 if (!pos) return null;
                 const status = getFacilityStatus(f.id);
-                const isSelected = !selectedProposalId && f.id === activeFacility.id;
+                const isSelected = !selectedCorridorKey && f.id === activeFacility.id;
                 return (
                   <g
                     key={f.id}
@@ -393,7 +489,7 @@ export function NetworkFlowMap({
                     onClick={() => {
                       if (!dragState.current.moved) {
                         setSelectedId(f.id);
-                        setSelectedProposalId(null);
+                        setSelectedCorridorKey(null);
                       }
                     }}
                     onKeyDown={(e) => {
@@ -407,7 +503,7 @@ export function NetworkFlowMap({
                     <circle
                       cx={pos.x}
                       cy={pos.y}
-                      r={isSelected ? 25 : 21}
+                      r={isSelected ? 24 : 20}
                       fill="#FFFFFF"
                       stroke={ringColor[status]}
                       strokeWidth={isSelected ? 3.5 : 2.5}
@@ -437,37 +533,37 @@ export function NetworkFlowMap({
         </div>
 
         <div className="rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] p-4 text-xs">
-          {activeProposal ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2 border-b border-[#D4CBBC] pb-2.5">
+          {activeCorridor ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 border-b border-[#D4CBBC] pb-2">
                 <h3 className="text-sm font-bold text-[#7B2CBF]">
-                  Course Leg: {activeProposal.medicineName}
+                  {activeCorridor.fromFacilityName} → {activeCorridor.toFacilityName}
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setSelectedProposalId(null)}
+                  onClick={() => setSelectedCorridorKey(null)}
                   className="rounded border border-[#D4CBBC] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#57534E] hover:text-[#1C1917]"
                 >
-                  Back to Facility
+                  Back
                 </button>
               </div>
-              <p className="font-semibold text-[#1C1917]">
-                {activeProposal.fromFacilityName} → {activeProposal.toFacilityName}
-              </p>
-              <p className="text-[#57534E]">{activeProposal.reasoning}</p>
-              <div className="grid grid-cols-2 gap-2 tabular-nums">
-                <div className="rounded border border-[#E5DFD3] bg-white p-2">
-                  <span className="text-[#57534E]">Quantity / Batch</span>
-                  <p className="font-mono-code font-bold text-[#1C1917]">
-                    {activeProposal.quantity}u · {activeProposal.batchId}
-                  </p>
-                </div>
-                <div className="rounded border border-[#E5DFD3] bg-white p-2">
-                  <span className="text-[#57534E]">Transit / Cost</span>
-                  <p className="font-bold text-[#1C1917]">
-                    {activeProposal.transitDays}d · ${activeProposal.transportCost}
-                  </p>
-                </div>
+              <div className="space-y-2">
+                {activeCorridor.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-md border border-[#E5DFD3] bg-white p-2.5 tabular-nums"
+                  >
+                    <div className="flex items-center justify-between font-semibold text-[#1C1917]">
+                      <span>
+                        {item.quantity}u {item.medicineName}
+                      </span>
+                      <span className="font-mono-code text-[11px] text-[#7B2CBF]">
+                        {item.batchId} · {item.transitDays}d
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#57534E]">{item.reasoning}</p>
+                  </div>
+                ))}
               </div>
             </div>
           ) : (
