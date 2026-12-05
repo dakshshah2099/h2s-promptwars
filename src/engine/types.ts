@@ -182,11 +182,47 @@ export interface AuditLogEntry {
   summary: string;
 }
 
+export interface ProcurementRecommendation {
+  id: string;
+  facilityId: string;
+  facilityName: string;
+  medicineId: string;
+  medicineName: string;
+  avgDailyDemand: number;
+  leadTimeDays: number;
+  reorderPoint: number;
+  usableOnHand: number;
+  inTransitInbound: number;
+  pendingRedistributionInbound: number;
+  scheduledPoInbound: number;
+  netPosition: number;
+  recommendedOrderQty: number;
+  offsetByRedistributionUnits: number;
+  estimatedCost: number;
+  urgency: 'EXPEDITE' | 'STANDARD';
+  expectedArrivalDay: number;
+  reasoning: string;
+}
+
+export interface ScheduledPurchaseOrder {
+  id: string;
+  recommendationId: string;
+  facilityId: string;
+  facilityName: string;
+  medicineId: string;
+  medicineName: string;
+  quantity: number;
+  orderedDay: number;
+  arrivalDay: number;
+  estimatedCost: number;
+}
+
 export interface IntelligenceSnapshot {
   currentSimDay: number;
   forecasts: FacilityMedicineForecast[];
   expiryRisks: ExpiryRiskItem[];
   proposals: TransferProposal[];
+  procurement: ProcurementRecommendation[];
   briefings: DecisionBriefing[];
   kpis: {
     criticalStockouts: number;

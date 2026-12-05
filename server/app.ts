@@ -115,12 +115,14 @@ export function createApp(env: AppEnv, store: Store): Hono {
       state.dataset,
       state.inTransit,
       state.rejectedPairs,
+      state.scheduledOrders,
     );
     return c.json({
       scenarioId: state.scenarioId,
       currentSimDay: state.currentSimDay,
       dataset: state.dataset,
       inTransit: state.inTransit,
+      scheduledOrders: state.scheduledOrders,
       auditLog: state.auditLog,
       intelligence,
     });
@@ -235,12 +237,80 @@ export function createApp(env: AppEnv, store: Store): Hono {
         updated.dataset,
         updated.inTransit,
         updated.rejectedPairs,
+        updated.scheduledOrders,
       );
       return c.json({
         scenarioId: updated.scenarioId,
         currentSimDay: updated.currentSimDay,
         dataset: updated.dataset,
         inTransit: updated.inTransit,
+        scheduledOrders: updated.scheduledOrders,
+        auditLog: updated.auditLog,
+        intelligence: nextIntel,
+      });
+    },
+  );
+
+  app.post(
+    '/api/procurement/:id/approve',
+    requireAuth(env),
+    requireRole(['DIRECTOR', 'OFFICER']),
+    (c) => {
+      const recId = c.req.param('id');
+      const state = store.getState();
+      const actor = c.get('user');
+      const snapshot = analyzeCoreIntelligence(
+        state.dataset,
+        state.inTransit,
+        state.rejectedPairs,
+        state.scheduledOrders,
+      );
+      const rec = snapshot.procurement.find((p) => p.id === recId);
+      if (!rec) {
+        return c.json({ error: 'Procurement recommendation not found' }, 404);
+      }
+
+      const po = {
+        id: `po-${crypto.randomUUID().slice(0, 8)}`,
+        recommendationId: rec.id,
+        facilityId: rec.facilityId,
+        facilityName: rec.facilityName,
+        medicineId: rec.medicineId,
+        medicineName: rec.medicineName,
+        quantity: rec.recommendedOrderQty,
+        orderedDay: state.currentSimDay,
+        arrivalDay: rec.expectedArrivalDay,
+        estimatedCost: rec.estimatedCost,
+      };
+
+      const nextAudit = appendAuditEntry(
+        state.auditLog,
+        state.currentSimDay,
+        actor,
+        'PO_APPROVED',
+        po.id,
+        `Approved PO ${po.id} for ${po.quantity}u ${po.medicineName} at ${po.facilityName} ($${po.estimatedCost}, ETA Day ${po.arrivalDay})`,
+      );
+
+      store.setState({
+        ...state,
+        scheduledOrders: [...state.scheduledOrders, po],
+        auditLog: nextAudit,
+      });
+
+      const updated = store.getState();
+      const nextIntel = analyzeCoreIntelligence(
+        updated.dataset,
+        updated.inTransit,
+        updated.rejectedPairs,
+        updated.scheduledOrders,
+      );
+      return c.json({
+        scenarioId: updated.scenarioId,
+        currentSimDay: updated.currentSimDay,
+        dataset: updated.dataset,
+        inTransit: updated.inTransit,
+        scheduledOrders: updated.scheduledOrders,
         auditLog: updated.auditLog,
         intelligence: nextIntel,
       });

@@ -11,8 +11,8 @@ Tracking tracer-bullet slices under `.scratch/medpulse-platform/issues/`.
 | 05 | Redistribution Optimizer & Read-Only Transfer Proposals | `done` | `tsc`, ESLint, Vitest (2/2), Playwright smoke passing |
 | 06 | Transfer Approval Workflow, In-Transit Shipments & Shared Audit Service | `done` | `tsc`, ESLint, Vitest (2/2), Playwright smoke passing |
 | 07 | Interactive Network Flow Map | `done` | `tsc`, ESLint, Playwright smoke passing |
-| 08 | Intelligent Procurement Planning with Redistribution Netting | `in-progress` | Blocked by 06 |
-| 09 | Time-Step Simulator | `pending` | Blocked by 06, 08 |
+| 08 | Intelligent Procurement Planning with Redistribution Netting | `done` | `tsc`, ESLint, Vitest (2/2), Playwright smoke passing |
+| 09 | Time-Step Simulator | `in-progress` | Blocked by 06, 08 |
 | 10 | Disruption Shock Injector & 6-Facility Regional Grid | `pending` | Blocked by 09 |
 | 11 | Flat CSV & Hierarchical JSON Import/Export | `pending` | Blocked by 08 |
 | 12 | Prod Auth (SMTP OTP, Google OAuth & Allowlists) | `pending` | Blocked by 02 |

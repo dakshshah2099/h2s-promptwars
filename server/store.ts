@@ -3,9 +3,14 @@ import path from 'node:path';
 import type { AppEnv } from './env.js';
 import { createSeededDemoUsers, type StoredUser } from './auth.js';
 import { createClassicPreset } from '../src/data/classicPreset.js';
-import type { AuditLogEntry, InTransitShipment, NetworkDataset } from '../src/engine/types.js';
+import type {
+  AuditLogEntry,
+  InTransitShipment,
+  NetworkDataset,
+  ScheduledPurchaseOrder,
+} from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export interface StoreState {
   schemaVersion: number;
@@ -16,6 +21,7 @@ export interface StoreState {
   dataset: NetworkDataset;
   inTransit: InTransitShipment[];
   rejectedPairs: string[];
+  scheduledOrders: ScheduledPurchaseOrder[];
   auditLog: AuditLogEntry[];
 }
 
@@ -49,6 +55,9 @@ function migrateToLatest(raw: Record<string, unknown>, env: AppEnv): StoreState 
 
   const inTransit = Array.isArray(raw.inTransit) ? (raw.inTransit as InTransitShipment[]) : [];
   const rejectedPairs = Array.isArray(raw.rejectedPairs) ? (raw.rejectedPairs as string[]) : [];
+  const scheduledOrders = Array.isArray(raw.scheduledOrders)
+    ? (raw.scheduledOrders as ScheduledPurchaseOrder[])
+    : [];
   const auditLog = Array.isArray(raw.auditLog) ? (raw.auditLog as AuditLogEntry[]) : [];
 
   return {
@@ -60,6 +69,7 @@ function migrateToLatest(raw: Record<string, unknown>, env: AppEnv): StoreState 
     dataset,
     inTransit,
     rejectedPairs,
+    scheduledOrders,
     auditLog,
   };
 }
@@ -89,6 +99,7 @@ export function initStore(env: AppEnv): Store {
       dataset,
       inTransit: [],
       rejectedPairs: [],
+      scheduledOrders: [],
       auditLog: [],
     };
     writeAtomic(filePath, state);

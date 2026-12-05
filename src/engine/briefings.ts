@@ -1,6 +1,7 @@
 import { forecastFacilityMedicine } from './forecast.js';
 import { analyzeExpiry } from './expiry.js';
 import { generateTransferProposals } from './redistribution.js';
+import { generateProcurementPlan } from './procurement.js';
 import type {
   DecisionBriefing,
   ExpiryRiskItem,
@@ -8,6 +9,7 @@ import type {
   InTransitShipment,
   IntelligenceSnapshot,
   NetworkDataset,
+  ScheduledPurchaseOrder,
 } from './types.js';
 
 export function buildCoreBriefings(
@@ -62,6 +64,7 @@ export function analyzeCoreIntelligence(
   dataset: NetworkDataset,
   inTransit: InTransitShipment[] = [],
   rejectedPairs: string[] = [],
+  scheduledOrders: ScheduledPurchaseOrder[] = [],
 ): IntelligenceSnapshot {
   const forecasts: FacilityMedicineForecast[] = [];
 
@@ -87,6 +90,13 @@ export function analyzeCoreIntelligence(
 
   const expiryRisks = analyzeExpiry(forecasts, dataset.medicines);
   const proposals = generateTransferProposals(dataset, forecasts, inTransit, rejectedPairs);
+  const procurement = generateProcurementPlan(
+    dataset,
+    forecasts,
+    proposals,
+    inTransit,
+    scheduledOrders,
+  );
   const briefings = buildCoreBriefings(forecasts, expiryRisks);
 
   return {
@@ -94,6 +104,7 @@ export function analyzeCoreIntelligence(
     forecasts,
     expiryRisks,
     proposals,
+    procurement,
     briefings,
     kpis: {
       criticalStockouts: forecasts.filter((f) => f.riskLevel === 'CRITICAL').length,

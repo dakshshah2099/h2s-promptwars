@@ -5,12 +5,14 @@ import { OverviewTab } from './components/OverviewTab.js';
 import { InventoryTab } from './components/InventoryTab.js';
 import { ExpiryTab } from './components/ExpiryTab.js';
 import { RedistributionTab } from './components/RedistributionTab.js';
+import { ProcurementTab } from './components/ProcurementTab.js';
 import { AuditTab } from './components/AuditTab.js';
 import type {
   AuditLogEntry,
   InTransitShipment,
   IntelligenceSnapshot,
   NetworkDataset,
+  ScheduledPurchaseOrder,
 } from './engine/types.js';
 
 interface HealthStatus {
@@ -26,11 +28,18 @@ interface DashboardResponse {
   currentSimDay: number;
   dataset: NetworkDataset;
   inTransit: InTransitShipment[];
+  scheduledOrders: ScheduledPurchaseOrder[];
   auditLog: AuditLogEntry[];
   intelligence: IntelligenceSnapshot;
 }
 
-type ActiveTab = 'overview' | 'inventory' | 'expiry' | 'redistribution' | 'audit';
+type ActiveTab =
+  | 'overview'
+  | 'inventory'
+  | 'expiry'
+  | 'redistribution'
+  | 'procurement'
+  | 'audit';
 
 export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -99,6 +108,16 @@ export function App() {
     }
     setDashboard(body);
     return { ok: true };
+  }
+
+  async function handleApprovePo(recId: string) {
+    const res = await fetch(`/api/procurement/${encodeURIComponent(recId)}/approve`, {
+      method: 'POST',
+    });
+    if (res.ok) {
+      const body = (await res.json()) as DashboardResponse;
+      setDashboard(body);
+    }
   }
 
   if (!authChecked) {
@@ -178,6 +197,10 @@ export function App() {
                 label: `Redistribution (${dashboard?.intelligence.proposals.length ?? 0})`,
               },
               {
+                id: 'procurement',
+                label: `Procurement (${dashboard?.intelligence.procurement.length ?? 0})`,
+              },
+              {
                 id: 'audit',
                 label: `Audit Log (${dashboard?.auditLog.length ?? 0})`,
               },
@@ -223,6 +246,13 @@ export function App() {
             inTransit={dashboard.inTransit}
             userRole={user.role}
             onDecide={handleTransferDecide}
+          />
+        ) : activeTab === 'procurement' ? (
+          <ProcurementTab
+            recommendations={dashboard.intelligence.procurement}
+            scheduledOrders={dashboard.scheduledOrders}
+            userRole={user.role}
+            onApprovePo={handleApprovePo}
           />
         ) : (
           <AuditTab auditLog={dashboard.auditLog} />
