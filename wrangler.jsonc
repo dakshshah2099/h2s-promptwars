@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "medpulse-ai",
+  "name": "h2s-promptwars",
   "main": "server/worker.ts",
   "compatibility_date": "2025-03-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -10,13 +10,15 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "medpulse-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
-    }
-  ],
+  // Optional: create a D1 database (`npx wrangler d1 create medpulse-db`) and either
+  // bind it as `DB` in Cloudflare Dashboard -> Settings -> Bindings, or uncomment below:
+  // "d1_databases": [
+  //   {
+  //     "binding": "DB",
+  //     "database_name": "medpulse-db",
+  //     "database_id": "<your-d1-database-id>"
+  //   }
+  // ],
   "vars": {
     "AUTH_MODE": "demo",
     "AUTO_MIGRATE": "true",

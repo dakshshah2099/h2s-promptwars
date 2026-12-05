@@ -70,4 +70,17 @@ describe('Cloudflare Worker + D1 adapter', () => {
     expect(loginRes.status).toBe(200);
     expect(loginRes.headers.get('set-cookie')).toContain('medpulse_session=');
   });
+
+  it('falls back to in-memory store when DB binding is omitted', async () => {
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} };
+    const healthRes = await worker.fetch(
+      new Request('https://medpulse.example/api/health'),
+      { AUTH_MODE: 'demo' },
+      ctx,
+    );
+    expect(healthRes.status).toBe(200);
+    const health = (await healthRes.json()) as { status: string; schemaVersion: number };
+    expect(health.status).toBe('ok');
+    expect(health.schemaVersion).toBe(5);
+  });
 });
