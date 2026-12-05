@@ -67,12 +67,14 @@ export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) 
         </div>
 
         <span
-          className={`rounded-full border px-2.5 py-0.5 font-mono-code text-[11px] font-semibold ${
-            aiConfigured
-              ? 'border-[#7B2CBF]/40 bg-[#F5EEFC] text-[#7B2CBF]'
-              : 'border-[#D4CBBC] bg-[#F4F1EA] text-[#8C5A2B]'
+          className={`inline-flex items-center gap-1.5 font-mono-code text-[11px] font-semibold ${
+            aiConfigured ? 'text-[#7B2CBF]' : 'text-[#8C5A2B]'
           }`}
         >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${aiConfigured ? 'bg-[#7B2CBF]' : 'bg-[#8C5A2B]'}`}
+            aria-hidden="true"
+          />
           {aiConfigured ? `ROUTER LIVE · ${llmModel}` : 'DETERMINISTIC FALLBACK (NO API KEY)'}
         </span>
       </div>
@@ -87,7 +89,7 @@ export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) 
               setQuestion(p);
               void ask(p);
             }}
-            className="rounded-full border border-[#E5DFD3] bg-[#FBFBF9] px-3 py-1 text-xs font-medium text-[#57534E] hover:border-[#7B2CBF] hover:text-[#7B2CBF]"
+            className="rounded-lg border border-[#E5DFD3] bg-[#FBFBF9] px-3 py-1 text-xs font-medium text-[#57534E] transition-colors hover:border-[#7B2CBF] hover:text-[#7B2CBF]"
           >
             {p}
           </button>
@@ -136,11 +138,11 @@ export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) 
           </p>
 
           {(result.citedFacilities.length > 0 || result.citedBatches.length > 0) && (
-            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#E5DFD3] pt-2.5">
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-[#E5DFD3] pt-2.5">
               {result.citedFacilities.map((f) => (
                 <span
                   key={f}
-                  className="rounded-full border border-[#D4CBBC] bg-white px-2 py-0.5 text-[11px] font-medium text-[#1C1917]"
+                  className="rounded-md border border-[#D4CBBC] bg-white px-2 py-0.5 text-[11px] font-medium text-[#1C1917]"
                 >
                   {f}
                 </span>
@@ -148,7 +150,7 @@ export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) 
               {result.citedBatches.map((b) => (
                 <span
                   key={b}
-                  className="rounded-full border border-[#7B2CBF]/30 bg-[#F5EEFC] px-2 py-0.5 font-mono-code text-[11px] font-semibold text-[#7B2CBF]"
+                  className="rounded-md border border-[#7B2CBF]/30 bg-[#F5EEFC] px-2 py-0.5 font-mono-code text-[11px] font-semibold text-[#7B2CBF]"
                 >
                   {b}
                 </span>

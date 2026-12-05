@@ -2,20 +2,20 @@
 # Run: litellm --config litellm_config.example.yaml --port 4000
 
 model_list:
+  - model_name: openai/gpt-oss-120b
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: openai/gpt-oss-20b
+    litellm_params:
+      model: groq/openai/gpt-oss-20b
+      api_key: os.environ/GROQ_API_KEY
+
   - model_name: gpt-4o-mini
     litellm_params:
       model: openai/gpt-4o-mini
       api_key: os.environ/OPENAI_API_KEY
-
-  - model_name: gemini-flash
-    litellm_params:
-      model: gemini/gemini-2.5-flash
-      api_key: os.environ/GEMINI_API_KEY
-
-  - model_name: claude-sonnet
-    litellm_params:
-      model: anthropic/claude-3-5-sonnet-20241022
-      api_key: os.environ/ANTHROPIC_API_KEY
 
   - model_name: local-llama
     litellm_params:
@@ -26,4 +26,4 @@ router_settings:
   routing_strategy: simple-shuffle
   num_retries: 2
   fallbacks:
-    - {"gpt-4o-mini": ["gemini-flash", "local-llama"]}
+    - {"openai/gpt-oss-120b": ["openai/gpt-oss-20b", "local-llama"]}

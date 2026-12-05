@@ -80,7 +80,7 @@ export function ProcurementTab({
                     </td>
                     <td className="px-3.5 py-2.5 text-right tabular-nums">
                       {rec.offsetByRedistributionUnits > 0 ? (
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        <span className="font-mono-code text-[11px] font-semibold text-emerald-700">
                           -{rec.offsetByRedistributionUnits}u saved
                         </span>
                       ) : (
@@ -95,12 +95,16 @@ export function ProcurementTab({
                     </td>
                     <td className="px-3.5 py-2.5">
                       <span
-                        className={`inline-block rounded-full border px-2 py-0.5 font-mono-code text-[11px] font-semibold ${
-                          rec.urgency === 'EXPEDITE'
-                            ? 'border-red-200 bg-red-50 text-red-700'
-                            : 'border-[#7B2CBF]/30 bg-[#F5EEFC] text-[#7B2CBF]'
+                        className={`inline-flex items-center gap-1.5 font-mono-code text-[11px] font-semibold ${
+                          rec.urgency === 'EXPEDITE' ? 'text-red-700' : 'text-[#7B2CBF]'
                         }`}
                       >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            rec.urgency === 'EXPEDITE' ? 'bg-red-600' : 'bg-[#7B2CBF]'
+                          }`}
+                          aria-hidden="true"
+                        />
                         {rec.urgency} ({rec.leadTimeDays}d)
                       </span>
                     </td>

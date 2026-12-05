@@ -272,7 +272,7 @@ export function NetworkFlowMap({
           <button
             type="button"
             onClick={() => setFocusedOnly((v) => !v)}
-            className={`rounded-full border px-2.5 py-0.5 font-semibold transition-colors ${
+            className={`rounded-lg border px-2.5 py-0.5 font-semibold transition-colors ${
               focusedOnly
                 ? 'border-[#7B2CBF] bg-[#7B2CBF] text-white'
                 : 'border-[#D4CBBC] bg-[#F4F1EA] text-[#1C1917] hover:border-[#7B2CBF]'
@@ -603,7 +603,7 @@ export function NetworkFlowMap({
             <>
               <div className="flex items-center justify-between gap-2 border-b border-[#D4CBBC] pb-2.5">
                 <h3 className="text-sm font-bold text-[#1C1917]">{activeFacility.name}</h3>
-                <span className="rounded-full border border-[#D4CBBC] bg-white px-2.5 py-0.5 font-mono-code text-[10px] font-semibold text-[#8C5A2B]">
+                <span className="font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#8C5A2B]">
                   {activeFacility.type}
                 </span>
               </div>

@@ -125,25 +125,23 @@ export function RedistributionTab({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#1C1917]">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[#7B2CBF] bg-[#F5EEFC] font-display text-[11px] font-bold text-[#7B2CBF] tabular-nums">
-                      {idx + 1}
+                    <span className="font-mono-code text-xs font-bold text-[#7B2CBF] tabular-nums">
+                      0{idx + 1}
                     </span>
                     <span>{p.fromFacilityName}</span>
                     <ArrowRight className="h-4 w-4 text-[#7B2CBF]" aria-hidden="true" />
                     <span>{p.toFacilityName}</span>
-                    <span className="rounded-full border border-[#7B2CBF]/40 bg-[#F5EEFC] px-2.5 py-0.5 text-xs font-semibold text-[#7B2CBF] tabular-nums">
-                      {p.quantity} units · {p.medicineName}
+                    <span className="text-xs font-semibold text-[#7B2CBF] tabular-nums">
+                      · {p.quantity} units · {p.medicineName}
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#57534E] tabular-nums">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#D4CBBC] bg-white px-2.5 py-0.5">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-[#57534E] tabular-nums">
+                    <span className="inline-flex items-center gap-1">
                       <Truck className="h-3 w-3 text-[#8C5A2B]" aria-hidden="true" />
                       {p.transitDays}d transit · ${p.transportCost}
                     </span>
-                    <span className="rounded-full border border-[#D4CBBC] bg-white px-2.5 py-0.5 font-mono-code">
-                      Batch {p.batchId}
-                    </span>
+                    <span className="font-mono-code text-[#1C1917]">Batch {p.batchId}</span>
                   </div>
                 </div>
 
@@ -166,15 +164,15 @@ export function RedistributionTab({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                    <div className="flex items-center gap-3 text-[11px] font-medium text-emerald-700">
                       {p.constraints.coldChainOk && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                        <span className="inline-flex items-center gap-1">
                           <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                           Cold Chain OK
                         </span>
                       )}
                       {p.constraints.shelfLifeOk && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                        <span className="inline-flex items-center gap-1">
                           <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                           Shelf-Life OK
                         </span>
@@ -251,8 +249,8 @@ export function RedistributionTab({
                   Dispatched Day {s.dispatchedDay} · Arrives{' '}
                   <strong className="text-[#1C1917]">Day {s.arrivalDay}</strong>
                   {s.delayedDays > 0 && (
-                    <span className="ml-2 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
-                      +{s.delayedDays}d delayed
+                    <span className="ml-2 font-mono-code text-[11px] font-semibold text-red-700">
+                      · +{s.delayedDays}d delayed
                     </span>
                   )}
                 </div>

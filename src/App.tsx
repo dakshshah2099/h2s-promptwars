@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Compass,
+  ArrowLeftRight,
+  Clock,
   FastForward,
   FileSpreadsheet,
+  History,
+  LayoutGrid,
   LogOut,
+  Menu,
+  PackageSearch,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
-  ShieldCheck,
+  ShoppingCart,
+  X,
   Zap,
 } from 'lucide-react';
+import { BrandLogo } from './components/BrandLogo.js';
 import { LoginView, type AuthUser } from './components/LoginView.js';
 import { OverviewTab } from './components/OverviewTab.js';
 import { InventoryTab } from './components/InventoryTab.js';
@@ -61,6 +70,8 @@ export function App() {
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [selectedChartKey, setSelectedChartKey] = useState('fac-a::med-x');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const shockDialogRef = useRef<HTMLDialogElement>(null);
   const importDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -215,194 +226,334 @@ export function App() {
     );
   }
 
+  const navItems: Array<{
+    id: ActiveTab;
+    label: string;
+    shortLabel: string;
+    count?: number;
+    icon: typeof LayoutGrid;
+  }> = [
+    { id: 'overview', label: 'Overview & AI Briefings', shortLabel: 'Overview', icon: LayoutGrid },
+    { id: 'inventory', label: 'Inventory & Stockouts', shortLabel: 'Inventory', icon: PackageSearch },
+    {
+      id: 'expiry',
+      label: `Expiry Prevention (${dashboard?.intelligence.kpis.atRiskUnitsTotal ?? 0}u)`,
+      shortLabel: 'Expiry',
+      count: dashboard?.intelligence.kpis.atRiskUnitsTotal ?? 0,
+      icon: Clock,
+    },
+    {
+      id: 'redistribution',
+      label: `Redistribution (${dashboard?.intelligence.proposals.length ?? 0})`,
+      shortLabel: 'Transfers',
+      count: dashboard?.intelligence.proposals.length ?? 0,
+      icon: ArrowLeftRight,
+    },
+    {
+      id: 'procurement',
+      label: `Procurement (${dashboard?.intelligence.procurement.length ?? 0})`,
+      shortLabel: 'Orders',
+      count: dashboard?.intelligence.procurement.length ?? 0,
+      icon: ShoppingCart,
+    },
+    {
+      id: 'audit',
+      label: `Audit Log (${dashboard?.auditLog.length ?? 0})`,
+      shortLabel: 'Audit Log',
+      count: dashboard?.auditLog.length ?? 0,
+      icon: History,
+    },
+  ];
+
+  function selectTab(tabId: ActiveTab) {
+    setActiveTab(tabId);
+    setMobileNavOpen(false);
+  }
+
   return (
-    <div className="min-h-dvh flex flex-col bg-[#FBFBF9] text-[#1C1917]">
-      <header className="border-b border-[#D4CBBC] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-3.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#7B2CBF] bg-[#F5EEFC] text-[#7B2CBF]">
-              <Compass className="h-4.5 w-4.5" aria-hidden="true" />
-            </div>
-            <h1 className="whitespace-nowrap font-display text-xl font-bold tracking-tight text-[#1C1917]">
-              MedPulse AI
-            </h1>
-            {dashboard &&
-              (user.role === 'DIRECTOR' ? (
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Active scenario preset"
-                    value={dashboard.scenarioId}
-                    onChange={(e) =>
-                      void handleScenarioChange(
-                        e.target.value as 'classic-3-facility' | 'regional-6-facility',
-                      )
-                    }
-                    className="rounded-full border border-[#D4CBBC] bg-[#F4F1EA] px-3 py-1 text-xs font-semibold text-[#1C1917]"
-                  >
-                    <option value="classic-3-facility">classic-3-facility</option>
-                    <option value="regional-6-facility">regional-6-facility</option>
-                  </select>
-                  <span className="whitespace-nowrap rounded-full border border-[#E5DFD3] bg-[#F4F1EA] px-2.5 py-0.5 font-mono-code text-xs font-semibold text-[#8C5A2B] tabular-nums">
-                    Day {dashboard.currentSimDay}
-                  </span>
-                </div>
-              ) : (
-                <span className="whitespace-nowrap rounded-full border border-[#E5DFD3] bg-[#F4F1EA] px-2.5 py-0.5 font-mono-code text-xs font-semibold text-[#8C5A2B] tabular-nums">
-                  {dashboard.scenarioId} · Day {dashboard.currentSimDay}
-                </span>
-              ))}
-          </div>
+    <div className="min-h-dvh flex bg-[#FBFBF9] text-[#1C1917]">
+      {/* Mobile drawer backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[#1C1917]/40 md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-          <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
-            {user.role !== 'PHARMACIST' && (
-              <div className="flex items-center gap-1 rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] p-1">
-                {([1, 3, 7] as const).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => void handleStep(d)}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-[#1C1917] hover:bg-white hover:text-[#7B2CBF] tabular-nums"
-                  >
-                    <FastForward className="h-3 w-3" aria-hidden="true" />+{d}d
-                  </button>
-                ))}
-                {user.role === 'DIRECTOR' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => shockDialogRef.current?.showModal()}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-white"
-                    >
-                      <Zap className="h-3 w-3" aria-hidden="true" />
-                      Shock
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleReset()}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-[#57534E] hover:bg-white hover:text-red-700"
-                    >
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      Reset
-                    </button>
-                  </>
-                )}
-              </div>
+      {/* Collapsible Sidebar (Desktop fixed/sticky + Mobile slide-over) */}
+      <aside
+        aria-label="Primary sidebar"
+        className={`sidebar-transition fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#D4CBBC] bg-white md:sticky md:top-0 md:h-dvh ${
+          mobileNavOpen
+            ? 'translate-x-0 w-64 shadow-xl visible'
+            : '-translate-x-full invisible md:visible md:translate-x-0'
+        } ${sidebarCollapsed ? 'md:w-[72px]' : 'md:w-64'}`}
+      >
+        <div
+          className={`flex items-center border-b border-[#E5DFD3] px-3.5 py-3.5 ${
+            sidebarCollapsed ? 'md:justify-center' : 'justify-between'
+          }`}
+        >
+          <BrandLogo compact={sidebarCollapsed} />
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[#57534E] transition-colors hover:border-[#E5DFD3] hover:bg-[#F4F1EA] hover:text-[#1C1917] md:inline-flex"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
             )}
-
-            <button
-              type="button"
-              onClick={() => importDialogRef.current?.showModal()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] hover:border-[#7B2CBF] hover:text-[#7B2CBF]"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-              Import / Export
-            </button>
-
-            {health && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono-code text-[11px] font-semibold text-emerald-800">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                {health.authMode.toUpperCase()}
-              </span>
-            )}
-
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5DFD3] bg-[#F4F1EA] px-3 py-1 text-[#1C1917]">
-              <span className="font-semibold">{user.name}</span>
-              <span className="rounded bg-white px-1.5 py-0.5 font-mono-code text-[10px] font-semibold text-[#7B2CBF]">
-                {user.role}
-              </span>
-            </span>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#57534E] hover:bg-[#F4F1EA] hover:text-[#1C1917]"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              Sign Out
-            </button>
-          </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close navigation menu"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#57534E] hover:bg-[#F4F1EA] hover:text-[#1C1917] md:hidden"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
         </div>
 
-        <nav
-          aria-label="Workspace views"
-          className="mx-auto flex max-w-7xl gap-4 overflow-x-auto border-t border-[#E5DFD3] px-6"
-        >
-          {(
-            [
-              { id: 'overview', label: 'Overview & AI Briefings' },
-              { id: 'inventory', label: 'Inventory & Stockouts' },
-              {
-                id: 'expiry',
-                label: `Expiry Prevention (${dashboard?.intelligence.kpis.atRiskUnitsTotal ?? 0}u)`,
-              },
-              {
-                id: 'redistribution',
-                label: `Redistribution (${dashboard?.intelligence.proposals.length ?? 0})`,
-              },
-              {
-                id: 'procurement',
-                label: `Procurement (${dashboard?.intelligence.procurement.length ?? 0})`,
-              },
-              {
-                id: 'audit',
-                label: `Audit Log (${dashboard?.auditLog.length ?? 0})`,
-              },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`whitespace-nowrap border-b-2 px-1 py-2.5 text-xs font-semibold transition-colors ${
-                activeTab === tab.id
-                  ? 'border-[#7B2CBF] text-[#7B2CBF]'
-                  : 'border-transparent text-[#57534E] hover:text-[#1C1917]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <nav aria-label="Workspace views" className="flex-1 space-y-1 overflow-y-auto p-2.5">
+          {navItems.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-label={tab.label}
+                aria-current={isActive ? 'page' : undefined}
+                title={sidebarCollapsed ? tab.label : undefined}
+                onClick={() => selectTab(tab.id)}
+                className={`group flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition-colors active:scale-[0.99] ${
+                  sidebarCollapsed ? 'md:justify-center md:px-2' : 'justify-between'
+                } ${
+                  isActive
+                    ? 'border-[#7B2CBF]/25 bg-[#F5EEFC] text-[#7B2CBF]'
+                    : 'border-transparent text-[#57534E] hover:bg-[#F4F1EA] hover:text-[#1C1917]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <Icon
+                    className={`h-4 w-4 shrink-0 transition-transform duration-150 ${
+                      isActive ? 'text-[#7B2CBF]' : 'text-[#8C5A2B] group-hover:scale-105'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className={`truncate ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+                    {tab.label}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </nav>
-      </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-6">
-        {!dashboard ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-            Loading supply intelligence…
+        <div className="border-t border-[#E5DFD3] p-3">
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              aria-label="Expand navigation labels"
+              title="Expand sidebar"
+              className="mb-2 hidden w-full items-center justify-center rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] py-2 text-[#57534E] hover:text-[#1C1917] md:flex"
+            >
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Sign Out"
+            title={sidebarCollapsed ? 'Sign Out' : undefined}
+            className={`flex w-full items-center gap-2.5 rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-xs font-semibold text-[#57534E] transition-colors hover:bg-[#F4F1EA] hover:text-[#1C1917] active:scale-[0.99] ${
+              sidebarCollapsed ? 'md:justify-center md:px-2' : 'justify-center'
+            }`}
+          >
+            <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className={sidebarCollapsed ? 'md:hidden' : ''}>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 border-b border-[#D4CBBC] bg-white/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation menu"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CBBC] bg-[#F4F1EA] text-[#1C1917] hover:border-[#7B2CBF] md:hidden"
+              >
+                <Menu className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <h1 className="font-display text-base font-bold tracking-tight text-[#1C1917] md:hidden">
+                MedPulse <span className="text-[#7B2CBF]">AI</span>
+              </h1>
+
+              {dashboard &&
+                (user.role === 'DIRECTOR' ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <select
+                      aria-label="Active scenario preset"
+                      value={dashboard.scenarioId}
+                      onChange={(e) =>
+                        void handleScenarioChange(
+                          e.target.value as 'classic-3-facility' | 'regional-6-facility',
+                        )
+                      }
+                      className="rounded-lg border border-[#D4CBBC] bg-[#F4F1EA] px-3 py-1.5 text-xs font-semibold text-[#1C1917] transition-colors hover:border-[#7B2CBF]"
+                    >
+                      <option value="classic-3-facility">classic-3-facility</option>
+                      <option value="regional-6-facility">regional-6-facility</option>
+                    </select>
+                    <span className="font-mono-code text-xs font-semibold text-[#8C5A2B] tabular-nums">
+                      Day {dashboard.currentSimDay}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 font-mono-code text-xs font-semibold text-[#8C5A2B] tabular-nums">
+                    <span>{dashboard.scenarioId}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Day {dashboard.currentSimDay}</span>
+                  </div>
+                ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium">
+              {user.role !== 'PHARMACIST' && (
+                <div className="flex items-center gap-1 rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] p-1">
+                  {([1, 3, 7] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => void handleStep(d)}
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-[#1C1917] transition-colors hover:bg-white hover:text-[#7B2CBF] active:scale-[0.97] tabular-nums"
+                    >
+                      <FastForward className="h-3 w-3" aria-hidden="true" />+{d}d
+                    </button>
+                  ))}
+                  {user.role === 'DIRECTOR' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => shockDialogRef.current?.showModal()}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-amber-800 transition-colors hover:bg-white active:scale-[0.97]"
+                      >
+                        <Zap className="h-3 w-3" aria-hidden="true" />
+                        Shock
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleReset()}
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-[#57534E] transition-colors hover:bg-white hover:text-red-700 active:scale-[0.97]"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        Reset
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => importDialogRef.current?.showModal()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] transition-colors hover:border-[#7B2CBF] hover:text-[#7B2CBF] active:scale-[0.98]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Import / Export</span>
+                <span className="sm:hidden">CSV</span>
+              </button>
+
+              <div className="hidden items-center gap-2 border-l border-[#E5DFD3] pl-3 sm:flex">
+                <span className="font-semibold text-[#1C1917]">{user.name}</span>
+                <span className="font-mono-code text-[11px] font-semibold uppercase tracking-wider text-[#7B2CBF]">
+                  {user.role}
+                </span>
+              </div>
+            </div>
           </div>
-        ) : activeTab === 'overview' ? (
-          <OverviewTab
-            intelligence={dashboard.intelligence}
-            facilities={dashboard.dataset.facilities}
-            routes={dashboard.dataset.routes}
-            inTransit={dashboard.inTransit}
-            selectedChartKey={selectedChartKey}
-            onSelectChartKey={setSelectedChartKey}
-            aiConfigured={Boolean(health?.aiConfigured)}
-            llmModel={health?.llmModel ?? 'gpt-4o-mini'}
-          />
-        ) : activeTab === 'inventory' ? (
-          <InventoryTab forecasts={dashboard.intelligence.forecasts} />
-        ) : activeTab === 'expiry' ? (
-          <ExpiryTab expiryRisks={dashboard.intelligence.expiryRisks} />
-        ) : activeTab === 'redistribution' ? (
-          <RedistributionTab
-            proposals={dashboard.intelligence.proposals}
-            inTransit={dashboard.inTransit}
-            userRole={user.role}
-            onDecide={handleTransferDecide}
-          />
-        ) : activeTab === 'procurement' ? (
-          <ProcurementTab
-            recommendations={dashboard.intelligence.procurement}
-            scheduledOrders={dashboard.scheduledOrders}
-            userRole={user.role}
-            onApprovePo={handleApprovePo}
-          />
-        ) : (
-          <AuditTab auditLog={dashboard.auditLog} />
-        )}
-      </main>
+        </header>
+
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-20 sm:px-6 sm:py-6 md:pb-6">
+          {!dashboard ? (
+            <div className="rounded-xl border border-[#D4CBBC] bg-white p-6 text-sm text-[#57534E]">
+              Loading supply intelligence…
+            </div>
+          ) : (
+            <div key={activeTab} className="view-enter">
+              {activeTab === 'overview' ? (
+                <OverviewTab
+                  intelligence={dashboard.intelligence}
+                  facilities={dashboard.dataset.facilities}
+                  routes={dashboard.dataset.routes}
+                  inTransit={dashboard.inTransit}
+                  selectedChartKey={selectedChartKey}
+                  onSelectChartKey={setSelectedChartKey}
+                  aiConfigured={Boolean(health?.aiConfigured)}
+                  llmModel={health?.llmModel ?? 'openai/gpt-oss-120b'}
+                />
+              ) : activeTab === 'inventory' ? (
+                <InventoryTab forecasts={dashboard.intelligence.forecasts} />
+              ) : activeTab === 'expiry' ? (
+                <ExpiryTab expiryRisks={dashboard.intelligence.expiryRisks} />
+              ) : activeTab === 'redistribution' ? (
+                <RedistributionTab
+                  proposals={dashboard.intelligence.proposals}
+                  inTransit={dashboard.inTransit}
+                  userRole={user.role}
+                  onDecide={handleTransferDecide}
+                />
+              ) : activeTab === 'procurement' ? (
+                <ProcurementTab
+                  recommendations={dashboard.intelligence.procurement}
+                  scheduledOrders={dashboard.scheduledOrders}
+                  userRole={user.role}
+                  onApprovePo={handleApprovePo}
+                />
+              ) : (
+                <AuditTab auditLog={dashboard.auditLog} />
+              )}
+            </div>
+          )}
+        </main>
+
+        {/* Adaptive mobile bottom navigation bar */}
+        <nav
+          aria-label="Mobile quick navigation"
+          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#D4CBBC] bg-white/95 backdrop-blur-sm md:hidden"
+        >
+          {navItems.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-label={tab.label}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => selectTab(tab.id)}
+                className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-semibold transition-colors ${
+                  isActive ? 'text-[#7B2CBF]' : 'text-[#57534E]'
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                <span className="truncate max-w-full">{tab.shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {dashboard && (
         <>

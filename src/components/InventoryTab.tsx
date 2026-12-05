@@ -6,11 +6,11 @@ interface InventoryTabProps {
   forecasts: FacilityMedicineForecast[];
 }
 
-const RISK_STYLE: Record<StockoutRiskLevel, string> = {
-  CRITICAL: 'border-red-200 bg-red-50 text-red-700',
-  WARNING: 'border-amber-200 bg-amber-50 text-amber-800',
-  SURPLUS: 'border-blue-200 bg-blue-50 text-blue-700',
-  HEALTHY: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+const RISK_TEXT: Record<StockoutRiskLevel, { text: string; dot: string }> = {
+  CRITICAL: { text: 'text-red-700', dot: 'bg-red-600' },
+  WARNING: { text: 'text-amber-800', dot: 'bg-amber-600' },
+  SURPLUS: { text: 'text-blue-700', dot: 'bg-blue-600' },
+  HEALTHY: { text: 'text-emerald-700', dot: 'bg-emerald-600' },
 };
 
 export function InventoryTab({ forecasts }: InventoryTabProps) {
@@ -39,7 +39,7 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
               key={tier}
               type="button"
               onClick={() => setRiskFilter(tier)}
-              className={`rounded-full border px-2.5 py-1 font-semibold transition-colors ${
+              className={`rounded-lg border px-2.5 py-1 font-semibold transition-colors ${
                 riskFilter === tier
                   ? 'border-[#7B2CBF] bg-[#7B2CBF] text-white'
                   : 'border-[#D4CBBC] bg-white text-[#57534E] hover:bg-[#F4F1EA]'
@@ -97,8 +97,12 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
                 </td>
                 <td className="px-3.5 py-2.5">
                   <span
-                    className={`inline-block rounded-full border px-2 py-0.5 font-mono-code text-[11px] font-semibold ${RISK_STYLE[f.riskLevel]}`}
+                    className={`inline-flex items-center gap-1.5 font-mono-code text-[11px] font-semibold ${RISK_TEXT[f.riskLevel].text}`}
                   >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${RISK_TEXT[f.riskLevel].dot}`}
+                      aria-hidden="true"
+                    />
                     {f.riskLevel}
                   </span>
                 </td>
@@ -154,8 +158,8 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
                 <div className="text-right">
                   <span className="font-semibold text-[#1C1917]">{b.quantity} units</span>
                   {b.atRiskUnits > 0 && (
-                    <span className="ml-2 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                      {b.atRiskUnits} At-Risk
+                    <span className="ml-2 font-mono-code text-[11px] font-semibold text-amber-800">
+                      · {b.atRiskUnits} At-Risk
                     </span>
                   )}
                 </div>

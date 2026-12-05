@@ -43,8 +43,8 @@ const envSchema = z
     AI_ENABLED: boolFromEnv(true),
     LLM_BASE_URL: z.string().url().default('http://localhost:4000/v1'),
     LLM_API_KEY: z.string().default(''),
-    LLM_MODEL: z.string().min(1).default('gpt-4o-mini'),
-    LLM_FALLBACK_MODEL: z.string().default(''),
+    LLM_MODEL: z.string().min(1).default('openai/gpt-oss-120b'),
+    LLM_FALLBACK_MODEL: z.string().default('openai/gpt-oss-20b'),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
   })
   .superRefine((data, ctx) => {

@@ -4,11 +4,11 @@ interface ExpiryTabProps {
   expiryRisks: ExpiryRiskItem[];
 }
 
-const URGENCY_STYLE: Record<ExpiryUrgency, string> = {
-  CRITICAL: 'border-red-200 bg-red-50 text-red-700',
-  HIGH: 'border-amber-200 bg-amber-50 text-amber-800',
-  MODERATE: 'border-blue-200 bg-blue-50 text-blue-700',
-  LOW: 'border-slate-200 bg-slate-100 text-slate-700',
+const URGENCY_TEXT: Record<ExpiryUrgency, { text: string; dot: string }> = {
+  CRITICAL: { text: 'text-red-700', dot: 'bg-red-600' },
+  HIGH: { text: 'text-amber-800', dot: 'bg-amber-600' },
+  MODERATE: { text: 'text-blue-700', dot: 'bg-blue-600' },
+  LOW: { text: 'text-[#57534E]', dot: 'bg-stone-400' },
 };
 
 export function ExpiryTab({ expiryRisks }: ExpiryTabProps) {
@@ -68,8 +68,12 @@ export function ExpiryTab({ expiryRisks }: ExpiryTabProps) {
                 <td className="px-3.5 py-2.5 text-right tabular-nums">${e.wasteValue}</td>
                 <td className="px-3.5 py-2.5">
                   <span
-                    className={`inline-block rounded-full border px-2 py-0.5 font-mono-code text-[11px] font-semibold ${URGENCY_STYLE[e.urgency]}`}
+                    className={`inline-flex items-center gap-1.5 font-mono-code text-[11px] font-semibold ${URGENCY_TEXT[e.urgency].text}`}
                   >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${URGENCY_TEXT[e.urgency].dot}`}
+                      aria-hidden="true"
+                    />
                     {e.urgency}
                   </span>
                 </td>

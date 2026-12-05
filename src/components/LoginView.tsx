@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Compass, KeyRound, Mail, Shield, UserCheck } from 'lucide-react';
+import { KeyRound, Mail, Shield, UserCheck } from 'lucide-react';
+import { BrandLogo } from './BrandLogo.js';
 import type { OperatorRole } from '../engine/types.js';
 
 export interface AuthUser {
@@ -148,9 +149,7 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
       <div className="w-full rounded-xl border border-[#D4CBBC] bg-white p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5DFD3] pb-6">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#7B2CBF] bg-[#F5EEFC] text-[#7B2CBF]">
-              <Compass className="h-5 w-5" aria-hidden="true" />
-            </div>
+            <BrandLogo compact showHeading={false} />
             <div>
               <h1 className="font-display text-2xl font-bold tracking-tight text-[#1C1917]">
                 MedPulse AI Sign In
@@ -161,7 +160,7 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
             </div>
           </div>
 
-          <span className="rounded-full border border-[#E5DFD3] bg-[#F4F1EA] px-3 py-1 font-mono-code text-xs font-medium text-[#8C5A2B]">
+          <span className="font-mono-code text-xs font-medium text-[#8C5A2B]">
             AUTH: {authMode.toUpperCase()}
           </span>
         </div>
@@ -246,12 +245,12 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2.5 text-sm font-semibold text-[#1C1917]">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#7B2CBF] bg-white font-display text-xs font-bold text-[#7B2CBF]">
+                        <span className="font-mono-code text-xs font-bold text-[#7B2CBF]">
                           {item.num}
                         </span>
                         {item.title}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#D4CBBC] bg-white px-2 py-0.5 font-mono-code text-[11px] font-semibold text-[#57534E]">
+                      <span className="inline-flex items-center gap-1 font-mono-code text-[11px] font-semibold text-[#57534E]">
                         <Shield className="h-3 w-3" aria-hidden="true" />
                         {item.role}
                       </span>

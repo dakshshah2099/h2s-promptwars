@@ -22,10 +22,10 @@ interface OverviewTabProps {
   llmModel: string;
 }
 
-const SEVERITY_BADGE: Record<'CRITICAL' | 'WARNING' | 'INFO', string> = {
-  CRITICAL: 'border-red-200 bg-red-50 text-red-700',
-  WARNING: 'border-amber-200 bg-amber-50 text-amber-800',
-  INFO: 'border-[#7B2CBF]/30 bg-[#F5EEFC] text-[#7B2CBF]',
+const SEVERITY_TEXT: Record<'CRITICAL' | 'WARNING' | 'INFO', { text: string; dot: string }> = {
+  CRITICAL: { text: 'text-red-700', dot: 'bg-red-600' },
+  WARNING: { text: 'text-amber-800', dot: 'bg-amber-600' },
+  INFO: { text: 'text-[#7B2CBF]', dot: 'bg-[#7B2CBF]' },
 };
 
 export function OverviewTab({
@@ -135,9 +135,9 @@ export function OverviewTab({
           <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
             AI Decision Briefings ({displayedBriefings.length})
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             {enrichMode && (
-              <span className="rounded-full border border-[#E5DFD3] bg-[#F4F1EA] px-2.5 py-0.5 font-mono-code text-[11px] font-semibold text-[#8C5A2B]">
+              <span className="font-mono-code text-[11px] font-semibold text-[#8C5A2B]">
                 {enrichMode}
               </span>
             )}
@@ -145,7 +145,7 @@ export function OverviewTab({
               type="button"
               disabled={enriching}
               onClick={() => void handleEnrichBriefings()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-[#FBFBF9] px-3 py-1.5 text-xs font-semibold text-[#7B2CBF] hover:border-[#7B2CBF] hover:bg-[#F5EEFC] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-[#FBFBF9] px-3 py-1.5 text-xs font-semibold text-[#7B2CBF] transition-colors hover:border-[#7B2CBF] hover:bg-[#F5EEFC] disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               {enriching ? 'Synthesizing…' : 'Enrich Briefings with AI'}
@@ -165,14 +165,18 @@ export function OverviewTab({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-[#1C1917]">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[#7B2CBF] bg-[#F5EEFC] font-display text-[11px] font-bold text-[#7B2CBF] tabular-nums">
-                      {idx + 1}
+                    <span className="font-mono-code text-xs font-bold text-[#7B2CBF] tabular-nums">
+                      0{idx + 1}
                     </span>
                     {b.title}
                   </h3>
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 font-mono-code text-[11px] font-semibold ${SEVERITY_BADGE[b.severity]}`}
+                    className={`inline-flex items-center gap-1.5 font-mono-code text-[11px] font-semibold ${SEVERITY_TEXT[b.severity].text}`}
                   >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${SEVERITY_TEXT[b.severity].dot}`}
+                      aria-hidden="true"
+                    />
                     {b.severity} · {b.category}
                   </span>
                 </div>
