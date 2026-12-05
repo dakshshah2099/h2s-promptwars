@@ -214,7 +214,6 @@ export function executeCopilotCommand(
           : false,
       ) ?? state.dataset.medicines[0];
 
-    const route = state.dataset.routes[0];
     const payload =
       command.shockType === 'SUPPLY_DELAY'
         ? {
@@ -222,11 +221,11 @@ export function executeCopilotCommand(
             medicineId: med?.id ?? 'med-x',
             extraDays: command.delayDays ?? 3,
           }
-        : command.shockType === 'BATCH_SPOILAGE' && route
+        : command.shockType === 'BATCH_SPOILAGE'
           ? {
-              type: 'ROUTE_DISRUPTION' as const,
-              fromFacilityId: route.fromFacilityId,
-              toFacilityId: route.toFacilityId,
+              type: 'BATCH_SPOILAGE' as const,
+              facilityId: fac?.id,
+              medicineId: med?.id,
             }
           : {
               type: 'DEMAND_SPIKE' as const,
@@ -321,6 +320,7 @@ export function executeCopilotCommand(
       proposal,
       requestedQty,
       med,
+      state.inTransit,
     );
     if (!check.valid) {
       return {
