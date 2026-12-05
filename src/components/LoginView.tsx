@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Activity, KeyRound, Mail, Shield, UserCheck } from 'lucide-react';
+import { Compass, KeyRound, Mail, Shield, UserCheck } from 'lucide-react';
 import type { OperatorRole } from '../engine/types.js';
 
 export interface AuthUser {
@@ -15,24 +15,28 @@ interface LoginViewProps {
 }
 
 const DEMO_ROLES: Array<{
+  num: string;
   role: OperatorRole;
   title: string;
   email: string;
   scope: string;
 }> = [
   {
+    num: '1',
     role: 'DIRECTOR',
     title: 'Regional Director',
     email: 'director@medpulse.local',
     scope: 'Full access: approvals, clock stepping, shocks, imports & resets',
   },
   {
+    num: '2',
     role: 'OFFICER',
     title: 'Supply Officer',
     email: 'officer@medpulse.local',
     scope: 'Approve/modify transfers & POs, advance simulation clock',
   },
   {
+    num: '3',
     role: 'PHARMACIST',
     title: 'Facility Pharmacist',
     email: 'pharmacist@medpulse.local',
@@ -141,19 +145,25 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-4xl items-center justify-center px-6 py-12">
-      <div className="w-full rounded-2xl border border-slate-200 bg-white p-8">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-600">
-            <Activity className="h-5 w-5" aria-hidden="true" />
+      <div className="w-full rounded-xl border border-[#D4CBBC] bg-white p-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5DFD3] pb-6">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#7B2CBF] bg-[#F5EEFC] text-[#7B2CBF]">
+              <Compass className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight text-[#1C1917]">
+                MedPulse AI Sign In
+              </h1>
+              <p className="text-sm text-[#57534E]">
+                Medicine supply intelligence workspace · {authMode.toUpperCase()} mode
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-              MedPulse AI Sign In
-            </h1>
-            <p className="text-sm text-slate-600">
-              Authorized healthcare supply-chain intelligence workspace ({authMode.toUpperCase()} mode)
-            </p>
-          </div>
+
+          <span className="rounded-full border border-[#E5DFD3] bg-[#F4F1EA] px-3 py-1 font-mono-code text-xs font-medium text-[#8C5A2B]">
+            AUTH: {authMode.toUpperCase()}
+          </span>
         </div>
 
         {error && (
@@ -166,15 +176,15 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
         )}
 
         {authMode === 'demo' ? (
-          <div className="mt-8 grid gap-8 md:grid-cols-2">
+          <div className="mt-7 grid gap-8 md:grid-cols-2">
             <form onSubmit={handlePasswordLogin} className="space-y-4">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <KeyRound className="h-4 w-4 text-slate-500" aria-hidden="true" />
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-[#1C1917]">
+                <KeyRound className="h-4 w-4 text-[#8C5A2B]" aria-hidden="true" />
                 Operator Credentials
               </h2>
 
               <div>
-                <label htmlFor="login-email" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="login-email" className="block text-xs font-medium text-[#57534E]">
                   Email address
                 </label>
                 <input
@@ -186,14 +196,14 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="director@medpulse.local"
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
+                  className="mt-1.5 w-full rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="login-password"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-[#57534E]"
                 >
                   Password
                 </label>
@@ -206,22 +216,22 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
+                  className="mt-1.5 w-full rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="w-full rounded-lg bg-[#7B2CBF] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#6B21A8] disabled:opacity-50"
               >
                 {submitting ? 'Signing in…' : 'Sign In'}
               </button>
             </form>
 
             <div className="space-y-3">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <UserCheck className="h-4 w-4 text-slate-500" aria-hidden="true" />
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-[#1C1917]">
+                <UserCheck className="h-4 w-4 text-[#7B2CBF]" aria-hidden="true" />
                 Pre-Seeded Demo Roles
               </h2>
 
@@ -232,31 +242,36 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
                     type="button"
                     disabled={submitting}
                     onClick={() => handleDemoRole(item.role)}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/40 disabled:opacity-50"
+                    className="w-full rounded-xl border border-[#E5DFD3] bg-[#FBFBF9] p-3.5 text-left transition-colors hover:border-[#7B2CBF] hover:bg-[#F5EEFC]/60 disabled:opacity-50"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-900">{item.title}</span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                      <span className="flex items-center gap-2.5 text-sm font-semibold text-[#1C1917]">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#7B2CBF] bg-white font-display text-xs font-bold text-[#7B2CBF]">
+                          {item.num}
+                        </span>
+                        {item.title}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#D4CBBC] bg-white px-2 py-0.5 font-mono-code text-[11px] font-semibold text-[#57534E]">
                         <Shield className="h-3 w-3" aria-hidden="true" />
                         {item.role}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-600">{item.scope}</p>
+                    <p className="mt-1.5 pl-8 text-xs text-[#57534E]">{item.scope}</p>
                   </button>
                 ))}
               </div>
             </div>
           </div>
         ) : (
-          <div className="mt-8 grid gap-8 md:grid-cols-2">
+          <div className="mt-7 grid gap-8 md:grid-cols-2">
             <form onSubmit={otpSent ? handleVerifyOtp : handleRequestOtp} className="space-y-4">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Mail className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                Email One-Time Passcode (SMTP)
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-[#1C1917]">
+                <Mail className="h-4 w-4 text-[#7B2CBF]" aria-hidden="true" />
+                Email One-Time Passcode (Google SMTP)
               </h2>
 
               <div>
-                <label htmlFor="prod-email" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="prod-email" className="block text-xs font-medium text-[#57534E]">
                   Work email address
                 </label>
                 <input
@@ -267,13 +282,13 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="officer@hospital.org"
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  className="mt-1.5 w-full rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-sm text-[#1C1917]"
                 />
               </div>
 
               {otpSent && (
                 <div>
-                  <label htmlFor="prod-otp" className="block text-xs font-medium text-slate-700">
+                  <label htmlFor="prod-otp" className="block text-xs font-medium text-[#57534E]">
                     6-Digit Verification Code
                   </label>
                   <input
@@ -284,7 +299,7 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value)}
                     placeholder="123456"
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900"
+                    className="mt-1.5 w-full rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 font-mono-code text-sm tabular-nums text-[#1C1917]"
                   />
                 </div>
               )}
@@ -292,21 +307,21 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="w-full rounded-lg bg-[#7B2CBF] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#6B21A8] disabled:opacity-50"
               >
                 {otpSent ? 'Verify & Sign In' : 'Send Verification Code'}
               </button>
             </form>
 
-            <div className="flex flex-col justify-center space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-5">
-              <h2 className="text-sm font-semibold text-slate-900">Single Sign-On</h2>
-              <p className="text-xs text-slate-600">
+            <div className="flex flex-col justify-center space-y-3 rounded-xl border border-[#E5DFD3] bg-[#F4F1EA] p-5">
+              <h2 className="text-sm font-semibold text-[#1C1917]">Single Sign-On</h2>
+              <p className="text-xs text-[#57534E]">
                 Authenticate with your organization Google Workspace account. Roles are assigned via
                 configured allowlists.
               </p>
               <a
                 href="/api/auth/google/start"
-                className="inline-flex w-full items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-900 hover:bg-slate-100"
+                className="inline-flex w-full items-center justify-center rounded-lg border border-[#D4CBBC] bg-white px-4 py-2.5 text-sm font-semibold text-[#1C1917] hover:border-[#7B2CBF] hover:text-[#7B2CBF]"
               >
                 Continue with Google
               </a>

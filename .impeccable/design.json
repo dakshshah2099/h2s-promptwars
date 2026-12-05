@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "world": "notation-diagram-systems-orienteering-map",
+  "mode": "operate",
+  "seed": "seed:f3ffd7369bfb2e2b",
+  "tokens": {
+    "colors": {
+      "surfacePorcelain": "#FBFBF9",
+      "surfacePaper": "#FFFFFF",
+      "surfaceContour": "#F4F1EA",
+      "borderContour": "#E5DFD3",
+      "borderInk": "#D4CBBC",
+      "inkPrimary": "#1C1917",
+      "inkSecondary": "#57534E",
+      "inkContour": "#8C5A2B",
+      "coursePurple": "#7B2CBF",
+      "coursePurpleHover": "#6B21A8",
+      "coursePurpleSoft": "#F5EEFC",
+      "critical": "#DC2626",
+      "warning": "#D97706",
+      "healthy": "#15803D"
+    },
+    "fonts": {
+      "display": "Barlow Condensed",
+      "sans": "Barlow",
+      "mono": "JetBrains Mono"
+    }
+  }
+}

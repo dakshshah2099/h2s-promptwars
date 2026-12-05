@@ -59,14 +59,14 @@ export function RedistributionTab({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900">
+      <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD3] pb-3.5">
+          <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
             Smart Redistribution Proposals ({proposals.length})
           </h2>
-          <span className="text-xs text-slate-600">
+          <span className="text-xs text-[#57534E]">
             {canMutate
-              ? 'Authorized personnel can approve, modify, or reject proposals'
+              ? 'Authorized personnel can approve, modify, or reject course legs'
               : 'Read-only Pharmacist view (Officer or Director required to approve)'}
           </span>
         </div>
@@ -81,40 +81,43 @@ export function RedistributionTab({
         )}
 
         {proposals.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-600">
+          <p className="mt-4 text-sm text-[#57534E]">
             No pending cross-facility transfers are currently needed or feasible.
           </p>
         ) : (
           <div className="mt-4 space-y-3">
-            {proposals.map((p) => (
+            {proposals.map((p, idx) => (
               <article
                 key={p.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+                className="rounded-xl border border-[#E5DFD3] bg-[#FBFBF9] p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#1C1917]">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[#7B2CBF] bg-[#F5EEFC] font-display text-[11px] font-bold text-[#7B2CBF] tabular-nums">
+                      {idx + 1}
+                    </span>
                     <span>{p.fromFacilityName}</span>
-                    <ArrowRight className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                    <ArrowRight className="h-4 w-4 text-[#7B2CBF]" aria-hidden="true" />
                     <span>{p.toFacilityName}</span>
-                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 tabular-nums">
+                    <span className="rounded-full border border-[#7B2CBF]/40 bg-[#F5EEFC] px-2.5 py-0.5 text-xs font-semibold text-[#7B2CBF] tabular-nums">
                       {p.quantity} units · {p.medicineName}
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700 tabular-nums">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5">
-                      <Truck className="h-3 w-3 text-slate-500" aria-hidden="true" />
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#57534E] tabular-nums">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#D4CBBC] bg-white px-2.5 py-0.5">
+                      <Truck className="h-3 w-3 text-[#8C5A2B]" aria-hidden="true" />
                       {p.transitDays}d transit · ${p.transportCost}
                     </span>
-                    <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5">
+                    <span className="rounded-full border border-[#D4CBBC] bg-white px-2.5 py-0.5 font-mono-code">
                       Batch {p.batchId}
                     </span>
                   </div>
                 </div>
 
-                <p className="mt-2.5 text-xs text-slate-700">{p.reasoning}</p>
+                <p className="mt-2.5 text-xs text-[#57534E]">{p.reasoning}</p>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-xs">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5DFD3] pt-3 text-xs">
                   <div className="flex flex-wrap items-center gap-4 tabular-nums">
                     <span>
                       Donor: <strong>{p.donorPreDays}d</strong> → <strong>{p.donorPostDays}d</strong>
@@ -150,7 +153,7 @@ export function RedistributionTab({
                       type="button"
                       disabled={!canMutate || busyId === p.id}
                       onClick={() => handleQuickAction(p.id, 'APPROVE')}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-45"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#7B2CBF] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6B21A8] disabled:opacity-45"
                     >
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       Approve
@@ -159,7 +162,7 @@ export function RedistributionTab({
                       type="button"
                       disabled={!canMutate || busyId === p.id}
                       onClick={() => openModify(p)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] hover:bg-[#F4F1EA] disabled:opacity-45"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       Modify
@@ -168,7 +171,7 @@ export function RedistributionTab({
                       type="button"
                       disabled={!canMutate || busyId === p.id}
                       onClick={() => handleQuickAction(p.id, 'REJECT')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-45"
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-45"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                       Reject
@@ -181,12 +184,12 @@ export function RedistributionTab({
         )}
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-slate-900">
+      <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
+        <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
           Active In-Transit Shipments ({inTransit.length})
         </h2>
         {inTransit.length === 0 ? (
-          <p className="mt-2 text-xs text-slate-600">
+          <p className="mt-2 text-xs text-[#57534E]">
             No active shipments in transit. Approve a Transfer Proposal above to dispatch stock.
           </p>
         ) : (
@@ -194,18 +197,18 @@ export function RedistributionTab({
             {inTransit.map((s) => (
               <div
                 key={s.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs tabular-nums"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E5DFD3] bg-[#FBFBF9] px-3.5 py-2.5 text-xs tabular-nums"
               >
-                <div className="font-medium text-slate-900">
+                <div className="font-medium text-[#1C1917]">
                   {s.fromFacilityName} → {s.toFacilityName} ·{' '}
-                  <span className="text-blue-700">
+                  <span className="font-semibold text-[#7B2CBF]">
                     {s.quantity}u {s.medicineName}
                   </span>{' '}
-                  (Batch {s.batchId})
+                  <span className="font-mono-code text-[#57534E]">(Batch {s.batchId})</span>
                 </div>
-                <div className="text-slate-700">
+                <div className="text-[#57534E]">
                   Dispatched Day {s.dispatchedDay} · Arrives{' '}
-                  <strong className="text-slate-900">Day {s.arrivalDay}</strong>
+                  <strong className="text-[#1C1917]">Day {s.arrivalDay}</strong>
                   {s.delayedDays > 0 && (
                     <span className="ml-2 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
                       +{s.delayedDays}d delayed
@@ -221,17 +224,17 @@ export function RedistributionTab({
       <dialog
         ref={dialogRef}
         aria-labelledby="modify-transfer-title"
-        className="m-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900"
+        className="m-auto w-full max-w-md rounded-2xl border border-[#D4CBBC] bg-white p-6 text-[#1C1917]"
       >
         <div className="flex items-start justify-between gap-4">
-          <h1 id="modify-transfer-title" className="text-base font-semibold text-slate-900">
+          <h1 id="modify-transfer-title" className="text-base font-bold text-[#1C1917]">
             Modify Transfer Quantity
           </h1>
           <form method="dialog">
             <button
               type="submit"
               aria-label="Close modal"
-              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+              className="rounded-lg border border-[#D4CBBC] p-1.5 text-[#57534E] hover:bg-[#F4F1EA]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -240,13 +243,13 @@ export function RedistributionTab({
 
         {editing && (
           <form onSubmit={submitModify} className="mt-4 space-y-4">
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-[#57534E]">
               {editing.fromFacilityName} → {editing.toFacilityName} · {editing.medicineName} (Batch{' '}
               {editing.batchId})
             </p>
 
             <div>
-              <label htmlFor="modify-qty" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="modify-qty" className="block text-xs font-medium text-[#57534E]">
                 Transfer Quantity (units)
               </label>
               <input
@@ -256,7 +259,7 @@ export function RedistributionTab({
                 required
                 value={editQty}
                 onChange={(e) => setEditQty(Number(e.target.value))}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums"
+                className="mt-1.5 w-full rounded-lg border border-[#D4CBBC] px-3 py-2 text-sm tabular-nums"
               />
             </div>
 
@@ -273,14 +276,14 @@ export function RedistributionTab({
               <button
                 type="button"
                 onClick={() => dialogRef.current?.close()}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                className="rounded-lg border border-[#D4CBBC] bg-white px-3 py-1.5 text-xs font-semibold text-[#57534E] hover:bg-[#F4F1EA]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busyId === editing.id}
-                className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-[#7B2CBF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6B21A8] disabled:opacity-50"
               >
                 Confirm &amp; Dispatch
               </button>

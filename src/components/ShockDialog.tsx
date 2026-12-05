@@ -63,10 +63,10 @@ export function ShockDialog({
     <dialog
       ref={dialogRef}
       aria-labelledby="shock-dialog-title"
-      className="m-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900"
+      className="m-auto w-full max-w-md rounded-2xl border border-[#D4CBBC] bg-white p-6 text-[#1C1917]"
     >
       <div className="flex items-start justify-between gap-4">
-        <h1 id="shock-dialog-title" className="flex items-center gap-2 text-base font-semibold">
+        <h1 id="shock-dialog-title" className="flex items-center gap-2 text-base font-bold">
           <Zap className="h-4 w-4 text-amber-600" aria-hidden="true" />
           Inject Supply-Chain Shock
         </h1>
@@ -74,7 +74,7 @@ export function ShockDialog({
           <button
             type="submit"
             aria-label="Close shock dialog"
-            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+            className="rounded-lg border border-[#D4CBBC] p-1.5 text-[#57534E] hover:bg-[#F4F1EA]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

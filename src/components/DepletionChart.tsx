@@ -14,7 +14,7 @@ export function DepletionChart({ forecasts, selectedKey, onSelectKey }: Depletio
     return null;
   }
 
-  const width = 640;
+  const width = 960;
   const height = 220;
   const padL = 44;
   const padR = 16;
@@ -39,26 +39,26 @@ export function DepletionChart({ forecasts, selectedKey, onSelectKey }: Depletio
   const areaPath = `${linePath} L ${xFor(points.length - 1).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${xFor(0).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFD3] pb-3.5">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">
+          <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
             14-Day Predictive Depletion Curve
           </h2>
-          <p className="text-xs text-slate-600 tabular-nums">
+          <p className="text-xs text-[#57534E] tabular-nums">
             On-Hand {active.onHandStock} · Demand {active.avgDailyDemand}/day (
             {active.trendPct >= 0 ? `+${active.trendPct}%` : `${active.trendPct}%`}) · Supply{' '}
             {active.daysOfSupply}d
           </p>
         </div>
 
-        <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+        <label className="flex items-center gap-2 text-xs font-medium text-[#57534E]">
           <span>Series</span>
           <select
             aria-label="Select facility and medicine forecast series"
             value={`${active.facilityId}::${active.medicineId}`}
             onChange={(e) => onSelectKey(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            className="rounded-lg border border-[#D4CBBC] bg-[#FBFBF9] px-2.5 py-1.5 text-xs font-medium text-[#1C1917]"
           >
             {forecasts.map((f) => {
               const key = `${f.facilityId}::${f.medicineId}`;
@@ -84,12 +84,12 @@ export function DepletionChart({ forecasts, selectedKey, onSelectKey }: Depletio
             const val = Math.round(maxStock * t);
             return (
               <g key={t}>
-                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e2e8f0" strokeWidth="1" />
+                <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#E5DFD3" strokeWidth="1" />
                 <text
                   x={padL - 8}
                   y={y + 4}
                   textAnchor="end"
-                  className="fill-slate-500 text-[10px] tabular-nums"
+                  className="fill-[#8C5A2B] text-[10px] tabular-nums"
                 >
                   {val}
                 </text>
@@ -97,8 +97,8 @@ export function DepletionChart({ forecasts, selectedKey, onSelectKey }: Depletio
             );
           })}
 
-          <path d={areaPath} fill="#dbeafe" fillOpacity="0.45" />
-          <path d={linePath} fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d={areaPath} fill="#7B2CBF" fillOpacity="0.1" />
+          <path d={linePath} fill="none" stroke="#7B2CBF" strokeWidth="2.5" strokeLinejoin="round" />
 
           {points.map((p, i) => {
             const cx = xFor(i);
@@ -109,15 +109,15 @@ export function DepletionChart({ forecasts, selectedKey, onSelectKey }: Depletio
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={isZero ? 4 : 3}
-                  fill={isZero ? '#dc2626' : '#2563eb'}
+                  r={isZero ? 4.5 : 3}
+                  fill={isZero ? '#dc2626' : '#7B2CBF'}
                 />
                 {i % 2 === 0 && (
                   <text
                     x={cx}
                     y={height - 10}
                     textAnchor="middle"
-                    className="fill-slate-500 text-[10px] tabular-nums"
+                    className="fill-[#57534E] text-[10px] tabular-nums"
                   >
                     D{p.day}
                   </text>

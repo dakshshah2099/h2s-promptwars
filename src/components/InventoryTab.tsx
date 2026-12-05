@@ -27,10 +27,10 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-slate-900">
-          Facility Inventory & Predictive Stockout Matrix
+        <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
+          Facility Inventory &amp; Predictive Stockout Matrix
         </h2>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -39,10 +39,10 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
               key={tier}
               type="button"
               onClick={() => setRiskFilter(tier)}
-              className={`rounded-full border px-2.5 py-1 font-medium ${
+              className={`rounded-full border px-2.5 py-1 font-semibold transition-colors ${
                 riskFilter === tier
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-[#7B2CBF] bg-[#7B2CBF] text-white'
+                  : 'border-[#D4CBBC] bg-white text-[#57534E] hover:bg-[#F4F1EA]'
               }`}
             >
               {tier}
@@ -55,49 +55,49 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
         tabIndex={0}
         role="region"
         aria-label="Facility inventory and stockout predictions"
-        className="table-wrapper mt-4 rounded-lg border border-slate-200"
+        className="table-wrapper mt-4 rounded-lg border border-[#E5DFD3]"
       >
         <table className="data-table text-left text-xs">
-          <thead className="bg-slate-50 text-slate-700">
+          <thead className="bg-[#F4F1EA] text-[#1C1917]">
             <tr>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold">Facility</th>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold">Medicine</th>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold text-right">
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold">Facility</th>
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold">Medicine</th>
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold text-right">
                 On-Hand
               </th>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold text-right">
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold text-right">
                 Usable
               </th>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold text-right">
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold text-right">
                 Demand/d
               </th>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold text-right">
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold text-right">
                 Supply (d)
               </th>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold">Risk</th>
-              <th className="border-b border-slate-200 px-3.5 py-2.5 font-semibold">Batches</th>
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold">Risk</th>
+              <th className="border-b border-[#E5DFD3] px-3.5 py-2.5 font-semibold">Batches</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 bg-white">
+          <tbody className="divide-y divide-[#E5DFD3] bg-white">
             {filtered.map((f) => (
-              <tr key={`${f.facilityId}-${f.medicineId}`} className="hover:bg-slate-50/80">
-                <th className="px-3.5 py-2.5 font-medium text-slate-900">{f.facilityName}</th>
-                <td className="px-3.5 py-2.5 text-slate-800">{f.medicineName}</td>
-                <td className="px-3.5 py-2.5 text-right tabular-nums font-medium text-slate-900">
+              <tr key={`${f.facilityId}-${f.medicineId}`} className="hover:bg-[#FBFBF9]">
+                <th className="px-3.5 py-2.5 font-semibold text-[#1C1917]">{f.facilityName}</th>
+                <td className="px-3.5 py-2.5 text-[#57534E]">{f.medicineName}</td>
+                <td className="px-3.5 py-2.5 text-right tabular-nums font-semibold text-[#1C1917]">
                   {f.onHandStock}
                 </td>
-                <td className="px-3.5 py-2.5 text-right tabular-nums text-slate-700">
+                <td className="px-3.5 py-2.5 text-right tabular-nums text-[#57534E]">
                   {f.usableStock}
                 </td>
-                <td className="px-3.5 py-2.5 text-right tabular-nums text-slate-700">
+                <td className="px-3.5 py-2.5 text-right tabular-nums text-[#57534E]">
                   {f.avgDailyDemand}
                 </td>
-                <td className="px-3.5 py-2.5 text-right tabular-nums font-semibold text-slate-900">
+                <td className="px-3.5 py-2.5 text-right tabular-nums font-bold text-[#1C1917]">
                   {f.daysOfSupply}d
                 </td>
                 <td className="px-3.5 py-2.5">
                   <span
-                    className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${RISK_STYLE[f.riskLevel]}`}
+                    className={`inline-block rounded-full border px-2 py-0.5 font-mono-code text-[11px] font-semibold ${RISK_STYLE[f.riskLevel]}`}
                   >
                     {f.riskLevel}
                   </span>
@@ -106,7 +106,7 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
                   <button
                     type="button"
                     onClick={() => openBatches(f)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#D4CBBC] bg-white px-2 py-1 font-mono-code text-[11px] font-semibold text-[#1C1917] hover:border-[#7B2CBF] hover:text-[#7B2CBF]"
                   >
                     <Layers className="h-3 w-3" aria-hidden="true" />
                     {f.batches.length}
@@ -121,17 +121,17 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
       <dialog
         ref={dialogRef}
         aria-labelledby="batch-dialog-title"
-        className="m-auto w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-slate-900"
+        className="m-auto w-full max-w-lg rounded-2xl border border-[#D4CBBC] bg-white p-6 text-[#1C1917]"
       >
         <div className="flex items-start justify-between gap-4">
-          <h1 id="batch-dialog-title" className="text-base font-semibold text-slate-900">
+          <h1 id="batch-dialog-title" className="text-base font-bold text-[#1C1917]">
             {selected ? `${selected.facilityName} — ${selected.medicineName} Batches` : 'Batches'}
           </h1>
           <form method="dialog">
             <button
               type="submit"
               aria-label="Close batch breakdown"
-              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+              className="rounded-lg border border-[#D4CBBC] p-1.5 text-[#57534E] hover:bg-[#F4F1EA]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -143,14 +143,16 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
             {selected.batches.map((b) => (
               <div
                 key={b.id}
-                className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 tabular-nums"
+                className="flex items-center justify-between rounded-lg border border-[#E5DFD3] bg-[#FBFBF9] px-3.5 py-2.5 tabular-nums"
               >
                 <div>
-                  <span className="font-semibold text-slate-900">{b.id}</span>
-                  <span className="ml-2 text-slate-600">Expires Day {b.expiryDay} ({b.daysRemaining}d left)</span>
+                  <span className="font-mono-code font-semibold text-[#1C1917]">{b.id}</span>
+                  <span className="ml-2 text-[#57534E]">
+                    Expires Day {b.expiryDay} ({b.daysRemaining}d left)
+                  </span>
                 </div>
                 <div className="text-right">
-                  <span className="font-semibold text-slate-900">{b.quantity} units</span>
+                  <span className="font-semibold text-[#1C1917]">{b.quantity} units</span>
                   {b.atRiskUnits > 0 && (
                     <span className="ml-2 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                       {b.atRiskUnits} At-Risk

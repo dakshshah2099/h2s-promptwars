@@ -2,24 +2,38 @@
 
 :root {
   color-scheme: light;
-  --surface-canvas: #f8fafc;
-  --surface-card: #ffffff;
-  --border-hairline: #e2e8f0;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --accent-cobalt: #2563eb;
+  --surface-porcelain: #fbfbf9;
+  --surface-paper: #ffffff;
+  --surface-contour: #f4f1ea;
+  --border-contour: #e5dfd3;
+  --border-ink: #d4cbbc;
+  --ink-primary: #1c1917;
+  --ink-secondary: #57534e;
+  --ink-contour: #8c5a2b;
+  --course-purple: #7b2cbf;
+  --course-purple-hover: #6b21a8;
+  --course-purple-soft: #f5eefc;
 }
 
 body {
-  background-color: var(--surface-canvas);
-  color: var(--text-primary);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  caret-color: var(--accent-cobalt);
+  background-color: var(--surface-porcelain);
+  color: var(--ink-primary);
+  font-family: "Barlow", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  caret-color: var(--course-purple);
+}
+
+.font-display {
+  font-family: "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 ::selection {
-  background-color: #dbeafe;
-  color: #1e3a8a;
+  background-color: #ede9fe;
+  color: #4c1d95;
 }
 
 .tabular-nums {
@@ -27,7 +41,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-cobalt);
+  outline: 2px solid var(--course-purple);
   outline-offset: 2px;
 }
 
@@ -37,7 +51,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background-color: rgb(15 23 42 / 0.45);
+  background-color: rgb(28 25 23 / 0.45);
   overflow: hidden;
   overscroll-behavior: contain;
 }
