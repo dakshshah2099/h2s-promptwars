@@ -113,7 +113,7 @@ export function analyzeCoreIntelligence(
       atRiskValueTotal: Number(
         expiryRisks.reduce((sum, e) => sum + e.wasteValue, 0).toFixed(2),
       ),
-      totalOnHandUnits: forecasts.reduce((sum, f) => sum + f.onHandStock, 0),
+      totalOnHandUnits: Math.round(forecasts.reduce((sum, f) => sum + f.onHandStock, 0)),
       potentialRescueUnits: proposals.reduce((sum, p) => sum + p.wasteUnitsRescued, 0),
     },
   };

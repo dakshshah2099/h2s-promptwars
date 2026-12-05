@@ -11,6 +11,7 @@ import { createClassicPreset } from '../src/data/classicPreset.js';
 import { createRegionalPreset } from '../src/data/regionalPreset.js';
 import { appendAuditEntry } from './audit.js';
 import { AiRouterService } from './ai.js';
+import { executeCopilotCommand } from './aiExecutor.js';
 import type { AppEnv } from './env.js';
 import type { Store } from './store.js';
 import {
@@ -1477,6 +1478,7 @@ export function createApp(
       return c.json({ error: 'Question must be 2–500 characters' }, 400);
     }
     const state = store.getState();
+    const actor = c.get('user');
     const snapshot = analyzeCoreIntelligence(
       state.dataset,
       state.inTransit,
@@ -1484,7 +1486,13 @@ export function createApp(
       state.scheduledOrders,
     );
     const result = await aiRouter.askSupplyCopilot(parsed.data.question, snapshot, state.dataset);
-    return c.json(result);
+    const execResult = executeCopilotCommand(result.command, store, actor, snapshot);
+    return c.json({
+      ...result,
+      actionStatus: execResult.actionStatus,
+      actionTaken: execResult.actionTaken,
+      dashboard: execResult.dashboard,
+    });
   });
 
   app.post('/api/ai/enrich', requireAuth(env), async (c) => {

@@ -197,4 +197,36 @@ describe('AI Multi-Provider Router & Endpoints', () => {
     });
     expect(res.status).toBe(403);
   });
+
+  it('executes guided AI Copilot commands with RBAC and keeps integer on-hand stock', async () => {
+    const app = setupTestApp();
+    const pharmCookie = await loginAs(app, 'PHARMACIST');
+    const blockedRes = await app.request('/api/ai/copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: pharmCookie },
+      body: JSON.stringify({ question: 'Advance simulation +3d' }),
+    });
+    expect(blockedRes.status).toBe(200);
+    const blocked = (await blockedRes.json()) as { actionStatus: string; actionTaken: string };
+    expect(blocked.actionStatus).toBe('BLOCKED');
+    expect(blocked.actionTaken).toContain('PHARMACIST');
+
+    const directorCookie = await loginAs(app, 'DIRECTOR');
+    const stepRes = await app.request('/api/ai/copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: directorCookie },
+      body: JSON.stringify({ question: 'Advance simulation +3d' }),
+    });
+    expect(stepRes.status).toBe(200);
+    const stepped = (await stepRes.json()) as {
+      actionStatus: string;
+      dashboard: {
+        currentSimDay: number;
+        intelligence: { kpis: { totalOnHandUnits: number } };
+      };
+    };
+    expect(stepped.actionStatus).toBe('EXECUTED');
+    expect(stepped.dashboard.currentSimDay).toBe(3);
+    expect(Number.isInteger(stepped.dashboard.intelligence.kpis.totalOnHandUnits)).toBe(true);
+  });
 });

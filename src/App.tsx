@@ -622,6 +622,7 @@ export function App() {
                   onSelectChartKey={setSelectedChartKey}
                   aiConfigured={Boolean(health?.aiConfigured)}
                   llmModel={health?.llmModel ?? 'openai/gpt-oss-120b'}
+                  onDashboardUpdate={(nextDash) => setDashboard(nextDash as DashboardResponse)}
                 />
               ) : activeTab === 'inventory' ? (
                 <InventoryTab forecasts={dashboard.intelligence.forecasts} />

@@ -4,11 +4,53 @@ import type { AppEnv } from './env.js';
 
 export type AiExecutionMode = 'LIVE' | 'FALLBACK';
 
+export const copilotCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('NONE') }),
+  z.object({
+    type: z.literal('STEP_SIMULATION'),
+    days: z.union([z.literal(1), z.literal(3), z.literal(7)]).default(1),
+  }),
+  z.object({
+    type: z.literal('DECIDE_TRANSFER'),
+    action: z.enum(['APPROVE', 'MODIFY', 'REJECT']).default('APPROVE'),
+    proposalId: z.string().optional(),
+    fromFacilityQuery: z.string().optional(),
+    toFacilityQuery: z.string().optional(),
+    medicineQuery: z.string().optional(),
+    quantity: z.number().int().positive().optional(),
+    note: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('APPROVE_PROCUREMENT'),
+    recommendationId: z.string().optional(),
+    facilityQuery: z.string().optional(),
+    medicineQuery: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('INJECT_SHOCK'),
+    shockType: z.enum(['DEMAND_SPIKE', 'SUPPLY_DELAY', 'BATCH_SPOILAGE']).default('DEMAND_SPIKE'),
+    facilityQuery: z.string().optional(),
+    medicineQuery: z.string().optional(),
+    multiplier: z.number().min(1.2).max(5).optional(),
+    delayDays: z.number().int().min(1).max(14).optional(),
+  }),
+  z.object({
+    type: z.literal('LOAD_SCENARIO'),
+    scenarioId: z.enum(['classic-3-facility', 'regional-6-facility']),
+  }),
+  z.object({ type: z.literal('RESET_SCENARIO') }),
+]);
+
+export type CopilotCommand = z.infer<typeof copilotCommandSchema>;
+
 export interface CopilotResponse {
   answer: string;
   citedFacilities: string[];
   citedBatches: string[];
   suggestedAction: string;
+  command?: CopilotCommand;
+  actionStatus?: 'EXECUTED' | 'BLOCKED' | 'NONE';
+  actionTaken?: string;
   modelUsed: string;
   mode: AiExecutionMode;
 }
@@ -32,6 +74,7 @@ const copilotJsonSchema = z.object({
   citedFacilities: z.array(z.string()).default([]),
   citedBatches: z.array(z.string()).default([]),
   suggestedAction: z.string().default('Review Redistribution tab to act on top proposals.'),
+  command: copilotCommandSchema.optional().default({ type: 'NONE' }),
 });
 
 const enrichJsonSchema = z.object({
@@ -99,6 +142,7 @@ function buildCompactContext(snapshot: IntelligenceSnapshot, dataset?: NetworkDa
       donorPostDays: p.donorPostDays,
     })),
     procurement: snapshot.procurement.slice(0, 8).map((po) => ({
+      id: po.id,
       facility: po.facilityName,
       medicine: po.medicineName,
       orderQty: po.recommendedOrderQty,
@@ -197,7 +241,7 @@ export class AiRouterService {
             {
               role: 'system',
               content:
-                'You are MedPulse AI Supply Copilot. Answer strictly using ONLY the supplied JSON supply-chain telemetry. Never invent stock quantities, batch IDs, or facilities. Return valid JSON matching: {"answer": string, "citedFacilities": string[], "citedBatches": string[], "suggestedAction": string}.',
+                'You are MedPulse AI Supply Copilot & Operator Assistant. Answer strictly using ONLY the supplied JSON telemetry. Never invent stock quantities, batch IDs, or facilities. If the operator instructs you to execute an action (approve/modify/reject a transfer, approve a PO, advance simulation 1/3/7 days, inject a shock, switch scenario, or reset), populate "command" with one of: {"type":"NONE"}, {"type":"STEP_SIMULATION","days":1|3|7}, {"type":"DECIDE_TRANSFER","action":"APPROVE"|"MODIFY"|"REJECT","proposalId"?:string,"fromFacilityQuery"?:string,"toFacilityQuery"?:string,"medicineQuery"?:string,"quantity"?:number}, {"type":"APPROVE_PROCUREMENT","recommendationId"?:string,"facilityQuery"?:string,"medicineQuery"?:string}, {"type":"INJECT_SHOCK","shockType":"DEMAND_SPIKE"|"SUPPLY_DELAY"|"BATCH_SPOILAGE","facilityQuery"?:string,"medicineQuery"?:string,"multiplier"?:number,"delayDays"?:number}, {"type":"LOAD_SCENARIO","scenarioId":"classic-3-facility"|"regional-6-facility"}, {"type":"RESET_SCENARIO"}. Return valid JSON matching: {"answer": string, "citedFacilities": string[], "citedBatches": string[], "suggestedAction": string, "command": object}.',
             },
             {
               role: 'user',
@@ -217,6 +261,40 @@ export class AiRouterService {
     const topCritical = snapshot.forecasts.find((f) => f.riskLevel === 'CRITICAL');
     const topExpiry = snapshot.expiryRisks.find((e) => e.atRiskUnits > 0);
     const topProp = snapshot.proposals[0];
+    const topPo = snapshot.procurement[0];
+
+    let command: CopilotCommand = { type: 'NONE' };
+    if (/(advance|step|\+1d|\+3d|\+7d)/.test(q) && /(sim|day|1d|3d|7d)/.test(q)) {
+      const days: 1 | 3 | 7 = /\b7\b|\+7d|seven/.test(q) ? 7 : /\b3\b|\+3d|three/.test(q) ? 3 : 1;
+      command = { type: 'STEP_SIMULATION', days };
+    } else if (/(reset)/.test(q) && /(scenario|sim|network|state)/.test(q)) {
+      command = { type: 'RESET_SCENARIO' };
+    } else if (/(switch|load)/.test(q) && /(6-facility|regional|six)/.test(q)) {
+      command = { type: 'LOAD_SCENARIO', scenarioId: 'regional-6-facility' };
+    } else if (/(switch|load)/.test(q) && /(3-facility|classic|three)/.test(q)) {
+      command = { type: 'LOAD_SCENARIO', scenarioId: 'classic-3-facility' };
+    } else if (/(inject|trigger|simulate)/.test(q) && /(shock|spike|delay|spoilage)/.test(q)) {
+      const shockType = /delay/.test(q)
+        ? 'SUPPLY_DELAY'
+        : /spoilage|expire/.test(q)
+          ? 'BATCH_SPOILAGE'
+          : 'DEMAND_SPIKE';
+      command = { type: 'INJECT_SHOCK', shockType };
+    } else if (/(approve|reject|modify)/.test(q) && /(transfer|proposal|redistribution)/.test(q)) {
+      const action = /reject/.test(q) ? 'REJECT' : /modify/.test(q) ? 'MODIFY' : 'APPROVE';
+      const qtyMatch = q.match(/(\d+)\s*(u|units?)?/);
+      command = {
+        type: 'DECIDE_TRANSFER',
+        action,
+        proposalId: topProp?.id,
+        quantity: action === 'MODIFY' && qtyMatch ? Number(qtyMatch[1]) : undefined,
+      };
+    } else if (/(approve|place|create)/.test(q) && /(procurement|po|purchase|order)/.test(q)) {
+      command = {
+        type: 'APPROVE_PROCUREMENT',
+        recommendationId: topPo?.id,
+      };
+    }
 
     const parts: string[] = [];
     const citedFacilities = new Set<string>();
@@ -255,6 +333,7 @@ export class AiRouterService {
       suggestedAction: topProp
         ? `Approve Transfer ${topProp.fromFacilityName} -> ${topProp.toFacilityName} (${topProp.quantity}u ${topProp.medicineName})`
         : 'Monitor Inventory & Expiry tabs for changes.',
+      command,
       modelUsed: 'deterministic-fallback',
       mode: 'FALLBACK',
     };

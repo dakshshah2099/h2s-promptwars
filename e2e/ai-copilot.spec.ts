@@ -22,4 +22,10 @@ test('AI Copilot, Briefing Enrichment, and Executive Transfer Memo work in offli
   const dialog = page.locator('dialog[open]');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(/# Supply Intelligence Authorization Memo/)).toBeVisible();
+  await dialog.getByRole('button', { name: /Close/i }).click();
+
+  await page.getByRole('button', { name: /Overview & AI Briefings/ }).click();
+  await page.getByRole('button', { name: /Advance simulation \+3d/i }).click();
+  await expect(page.getByText(/Advanced simulation \+3d to Day 3/i)).toBeVisible();
+  await expect(page.getByRole('banner').getByText(/^Day 3$/)).toBeVisible();
 });

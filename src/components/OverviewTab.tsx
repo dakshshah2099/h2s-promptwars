@@ -20,6 +20,7 @@ interface OverviewTabProps {
   onSelectChartKey: (key: string) => void;
   aiConfigured: boolean;
   llmModel: string;
+  onDashboardUpdate?: (dashboard: unknown) => void;
 }
 
 const SEVERITY_TEXT: Record<'CRITICAL' | 'WARNING' | 'INFO', { text: string; dot: string }> = {
@@ -37,6 +38,7 @@ export function OverviewTab({
   onSelectChartKey,
   aiConfigured,
   llmModel,
+  onDashboardUpdate,
 }: OverviewTabProps) {
   const { kpis, briefings, forecasts } = intelligence;
   const [enrichedBriefings, setEnrichedBriefings] = useState<DecisionBriefing[] | null>(null);
@@ -128,7 +130,11 @@ export function OverviewTab({
         onSelectKey={onSelectChartKey}
       />
 
-      <AiCopilotPanel aiConfigured={aiConfigured} llmModel={llmModel} />
+      <AiCopilotPanel
+        aiConfigured={aiConfigured}
+        llmModel={llmModel}
+        onDashboardUpdate={onDashboardUpdate}
+      />
 
       <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">

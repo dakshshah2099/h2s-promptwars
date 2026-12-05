@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { Send, Sparkles } from 'lucide-react';
+import { CheckCircle2, Send, ShieldAlert, Sparkles } from 'lucide-react';
 
 interface CopilotAnswer {
   answer: string;
   citedFacilities: string[];
   citedBatches: string[];
   suggestedAction: string;
+  actionStatus?: 'EXECUTED' | 'BLOCKED' | 'NONE';
+  actionTaken?: string;
+  dashboard?: unknown;
   modelUsed: string;
   mode: 'LIVE' | 'FALLBACK';
 }
@@ -13,15 +16,21 @@ interface CopilotAnswer {
 interface AiCopilotPanelProps {
   aiConfigured: boolean;
   llmModel: string;
+  onDashboardUpdate?: (dashboard: unknown) => void;
 }
 
 const QUICK_PROMPTS = [
   'Why is Facility A projected to run out of Medicine X?',
   'Which expiry waste can we rescue via redistribution?',
-  'What happens if we do nothing vs. approve top transfer?',
+  'Approve top critical transfer',
+  'Advance simulation +3d',
 ];
 
-export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) {
+export function AiCopilotPanel({
+  aiConfigured,
+  llmModel,
+  onDashboardUpdate,
+}: AiCopilotPanelProps) {
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<CopilotAnswer | null>(null);
@@ -44,6 +53,9 @@ export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) 
         return;
       }
       setResult(data);
+      if (data.dashboard && onDashboardUpdate) {
+        onDashboardUpdate(data.dashboard);
+      }
     } catch {
       setError('Network error reaching AI Supply Copilot');
     } finally {
@@ -102,7 +114,7 @@ export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) 
           aria-label="Ask AI Supply Copilot"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask about stockouts, expiry risks, transfers, or procurement..."
+          placeholder="Ask a question or guide AI (e.g., approve top transfer, advance +3d, inject shock)..."
           className="min-w-[220px] flex-1 rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 text-sm text-[#1C1917] placeholder:text-stone-400"
         />
         <button
@@ -132,6 +144,22 @@ export function AiCopilotPanel({ aiConfigured, llmModel }: AiCopilotPanelProps) 
               {result.mode} · {result.modelUsed}
             </span>
           </div>
+          {result.actionTaken && (
+            <div
+              className={`mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${
+                result.actionStatus === 'EXECUTED'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
+              }`}
+            >
+              {result.actionStatus === 'EXECUTED' ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>{result.actionTaken}</span>
+            </div>
+          )}
           <p className="mt-2 text-sm text-[#1C1917]">{result.answer}</p>
           <p className="mt-2 font-medium text-[#7B2CBF]">
             Suggested Action: {result.suggestedAction}

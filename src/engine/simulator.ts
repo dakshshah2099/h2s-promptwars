@@ -95,7 +95,7 @@ export function advanceSimulationDays(
           consumption.push(rec);
         }
         const fit = fitDampedHolt(rec.dailyHistory);
-        const demanded = Math.max(0.5, Number(fit.avgDailyDemand.toFixed(1)));
+        const demanded = Math.max(1, Math.round(fit.avgDailyDemand));
 
         const matching = batches
           .filter((b) => b.facilityId === fac.id && b.medicineId === med.id && b.quantity > 0)
@@ -105,8 +105,8 @@ export function advanceSimulationDays(
         for (const b of matching) {
           if (remainingNeed <= 0) break;
           const take = Math.min(b.quantity, remainingNeed);
-          b.quantity = Number((b.quantity - take).toFixed(2));
-          remainingNeed = Number((remainingNeed - take).toFixed(2));
+          b.quantity = Math.max(0, Math.round(b.quantity - take));
+          remainingNeed = Math.max(0, Math.round(remainingNeed - take));
         }
 
         rec.dailyHistory = [...rec.dailyHistory.slice(-29), demanded];
