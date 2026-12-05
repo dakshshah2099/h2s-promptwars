@@ -6,9 +6,14 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 import type { AppEnv } from './env.js';
-import { createSeededDemoUsers, type StoredUser } from './auth.js';
-import { createClassicPreset } from '../src/data/classicPreset.js';
-import { createRegionalPreset } from '../src/data/regionalPreset.js';
+import {
+  CURRENT_SCHEMA_VERSION,
+  SCHEMA_DDL,
+  createInitialSeedState,
+  type Store,
+  type StoreState,
+  type SyncStore,
+} from './storeSchema.js';
 import type {
   AuditLogEntry,
   InTransitShipment,
@@ -17,64 +22,7 @@ import type {
   ScheduledPurchaseOrder,
 } from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 5;
-
-export interface StoreState {
-  schemaVersion: number;
-  scenarioId: 'classic-3-facility' | 'regional-6-facility';
-  currentSimDay: number;
-  seeded: boolean;
-  users: StoredUser[];
-  dataset: NetworkDataset;
-  inTransit: InTransitShipment[];
-  rejectedPairs: string[];
-  scheduledOrders: ScheduledPurchaseOrder[];
-  auditLog: AuditLogEntry[];
-}
-
-export interface Store {
-  getState: () => StoreState;
-  setState: (next: StoreState) => void;
-  close?: () => void;
-}
-
-const SCHEMA_DDL = `
-CREATE TABLE IF NOT EXISTS _migrations (
-  version INTEGER PRIMARY KEY,
-  applied_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS app_state (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  scenario_id TEXT NOT NULL,
-  current_sim_day INTEGER NOT NULL,
-  seeded INTEGER NOT NULL,
-  dataset_json TEXT NOT NULL,
-  in_transit_json TEXT NOT NULL,
-  rejected_pairs_json TEXT NOT NULL,
-  scheduled_orders_json TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY,
-  email TEXT UNIQUE NOT NULL,
-  name TEXT NOT NULL,
-  role TEXT NOT NULL,
-  password_hash TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS audit_log (
-  id TEXT PRIMARY KEY,
-  seq INTEGER NOT NULL,
-  sim_day INTEGER NOT NULL,
-  timestamp_iso TEXT NOT NULL,
-  actor_name TEXT NOT NULL,
-  actor_role TEXT NOT NULL,
-  action TEXT NOT NULL,
-  target_id TEXT NOT NULL,
-  summary TEXT NOT NULL
-);
-`;
+export { CURRENT_SCHEMA_VERSION, type Store, type StoreState, type SyncStore };
 
 function getDbVersion(db: DatabaseSyncType): number {
   const tableExists = db
@@ -188,7 +136,7 @@ function writeStateToDb(db: DatabaseSyncType, state: StoreState): void {
   }
 }
 
-export function initStore(env: AppEnv): Store {
+export function initStore(env: AppEnv): SyncStore {
   const filePath = path.resolve(env.DATA_FILE_PATH);
   const exists = fs.existsSync(filePath);
 
@@ -237,22 +185,7 @@ export function initStore(env: AppEnv): Store {
       db.close();
       throw new Error(`Store database unseeded at ${filePath} and AUTO_SEED=false`);
     }
-    const dataset =
-      env.DEFAULT_SCENARIO === 'regional-6-facility'
-        ? createRegionalPreset()
-        : createClassicPreset();
-    state = {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      scenarioId: env.DEFAULT_SCENARIO,
-      currentSimDay: 0,
-      seeded: true,
-      users: env.AUTH_MODE === 'demo' ? createSeededDemoUsers() : [],
-      dataset,
-      inTransit: [],
-      rejectedPairs: [],
-      scheduledOrders: [],
-      auditLog: [],
-    };
+    state = createInitialSeedState(env);
     writeStateToDb(db, state);
   }
 

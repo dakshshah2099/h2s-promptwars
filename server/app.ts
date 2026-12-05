@@ -98,8 +98,8 @@ export function createApp(
       ? new OtpManager(env, prodDeps.sendOtpMail ?? createDefaultMailer(env))
       : null;
 
-  app.get('/api/health', (c) => {
-    const state = store.getState();
+  app.get('/api/health', async (c) => {
+    const state = await store.getState();
     return c.json({
       status: 'ok',
       schemaVersion: state.schemaVersion,
@@ -129,9 +129,9 @@ export function createApp(
       return c.json({ error: 'Invalid email or password format' }, 400);
     }
 
-    const userRecord = store
-      .getState()
-      .users.find((u) => u.email.toLowerCase() === parsed.data.email.toLowerCase());
+    const userRecord = (await store.getState()).users.find(
+      (u) => u.email.toLowerCase() === parsed.data.email.toLowerCase(),
+    );
     if (!userRecord || !verifyPassword(parsed.data.password, userRecord.passwordHash)) {
       return c.json({ error: 'Invalid email or password' }, 401);
     }
@@ -155,7 +155,7 @@ export function createApp(
       return c.json({ error: 'Invalid role selection' }, 400);
     }
 
-    const userRecord = store.getState().users.find((u) => u.role === parsed.data.role);
+    const userRecord = (await store.getState()).users.find((u) => u.role === parsed.data.role);
     if (!userRecord) {
       return c.json({ error: 'Demo user not seeded' }, 404);
     }
@@ -251,8 +251,8 @@ export function createApp(
     return c.redirect(env.APP_URL);
   });
 
-  app.get('/api/dashboard', requireAuth(env), (c) => {
-    const state = store.getState();
+  app.get('/api/dashboard', requireAuth(env), async (c) => {
+    const state = await store.getState();
     const intelligence = analyzeCoreIntelligence(
       state.dataset,
       state.inTransit,
@@ -281,7 +281,7 @@ export function createApp(
         return c.json({ error: 'Invalid transfer decision payload' }, 400);
       }
 
-      const state = store.getState();
+      const state = await store.getState();
       const actor = c.get('user');
       const snapshot = analyzeCoreIntelligence(
         state.dataset,
@@ -303,7 +303,7 @@ export function createApp(
           proposal.id,
           `Rejected ${proposal.quantity}u ${proposal.medicineName} (${proposal.fromFacilityName} -> ${proposal.toFacilityName})${parsed.data.note ? `: ${parsed.data.note}` : ''}`,
         );
-        store.setState({
+        await store.setState({
           ...state,
           rejectedPairs: [...state.rejectedPairs, pairKey],
           auditLog: nextAudit,
@@ -367,7 +367,7 @@ export function createApp(
           `${actionType === 'TRANSFER_MODIFIED' ? 'Modified & approved' : 'Approved'} ${requestedQty}u ${proposal.medicineName} from ${proposal.fromFacilityName} to ${proposal.toFacilityName} (Batch ${proposal.batchId}, ETA Day ${shipment.arrivalDay})`,
         );
 
-        store.setState({
+        await store.setState({
           ...state,
           dataset: { ...state.dataset, batches: updatedBatches },
           inTransit: [...state.inTransit, shipment],
@@ -375,7 +375,7 @@ export function createApp(
         });
       }
 
-      const updated = store.getState();
+      const updated = await store.getState();
       const nextIntel = analyzeCoreIntelligence(
         updated.dataset,
         updated.inTransit,
@@ -404,7 +404,7 @@ export function createApp(
         return c.json({ error: 'days must be 1, 3, or 7' }, 400);
       }
 
-      const state = store.getState();
+      const state = await store.getState();
       const actor = c.get('user');
       const result = advanceSimulationDays(
         state.dataset,
@@ -422,7 +422,7 @@ export function createApp(
         `Advanced +${parsed.data.days}d to Day ${result.dataset.currentSimDay} (delivered ${result.deliveredShipments} transfers, ${result.deliveredOrders} POs; expired ${result.expiredUnits}u)`,
       );
 
-      store.setState({
+      await store.setState({
         ...state,
         currentSimDay: result.dataset.currentSimDay,
         dataset: result.dataset,
@@ -432,7 +432,7 @@ export function createApp(
         auditLog: nextAudit,
       });
 
-      const updated = store.getState();
+      const updated = await store.getState();
       const nextIntel = analyzeCoreIntelligence(
         updated.dataset,
         updated.inTransit,
@@ -451,8 +451,8 @@ export function createApp(
     },
   );
 
-  app.post('/api/scenario/reset', requireAuth(env), requireRole(['DIRECTOR']), (c) => {
-    const state = store.getState();
+  app.post('/api/scenario/reset', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+    const state = await store.getState();
     const actor = c.get('user');
     const dataset =
       state.scenarioId === 'regional-6-facility'
@@ -467,7 +467,7 @@ export function createApp(
       `Reset simulation to ${state.scenarioId} Day 0 baseline`,
     );
 
-    store.setState({
+    await store.setState({
       ...state,
       currentSimDay: 0,
       dataset,
@@ -477,7 +477,7 @@ export function createApp(
       auditLog: nextAudit,
     });
 
-    const updated = store.getState();
+    const updated = await store.getState();
     const nextIntel = analyzeCoreIntelligence(
       updated.dataset,
       updated.inTransit,
@@ -501,7 +501,7 @@ export function createApp(
       return c.json({ error: 'Invalid import payload', errors: ['Invalid request body'] }, 400);
     }
 
-    const state = store.getState();
+    const state = await store.getState();
     const actor = c.get('user');
     const result = parseAndApplyImport(
       parsed.data.format,
@@ -523,7 +523,7 @@ export function createApp(
       result.summary,
     );
 
-    store.setState({
+    await store.setState({
       ...state,
       currentSimDay: result.dataset.currentSimDay,
       dataset: result.dataset,
@@ -533,7 +533,7 @@ export function createApp(
       auditLog: nextAudit,
     });
 
-    const updated = store.getState();
+    const updated = await store.getState();
     const nextIntel = analyzeCoreIntelligence(
       updated.dataset,
       updated.inTransit,
@@ -551,9 +551,9 @@ export function createApp(
     });
   });
 
-  app.get('/api/export', requireAuth(env), (c) => {
+  app.get('/api/export', requireAuth(env), async (c) => {
     const format = c.req.query('format') === 'csv' ? 'csv' : 'json';
-    const state = store.getState();
+    const state = await store.getState();
 
     if (format === 'csv') {
       const csv = exportDatasetCsv(state.dataset);
@@ -602,7 +602,7 @@ export function createApp(
       return c.json({ error: 'Invalid scenarioId' }, 400);
     }
 
-    const state = store.getState();
+    const state = await store.getState();
     const actor = c.get('user');
     const dataset =
       parsed.data.scenarioId === 'regional-6-facility'
@@ -617,7 +617,7 @@ export function createApp(
       `Switched active scenario to ${parsed.data.scenarioId}`,
     );
 
-    store.setState({
+    await store.setState({
       ...state,
       scenarioId: parsed.data.scenarioId,
       currentSimDay: 0,
@@ -628,7 +628,7 @@ export function createApp(
       auditLog: nextAudit,
     });
 
-    const updated = store.getState();
+    const updated = await store.getState();
     const nextIntel = analyzeCoreIntelligence(
       updated.dataset,
       updated.inTransit,
@@ -652,7 +652,7 @@ export function createApp(
       return c.json({ error: 'Invalid shock payload' }, 400);
     }
 
-    const state = store.getState();
+    const state = await store.getState();
     const actor = c.get('user');
     const result = applyShockEvent(
       state.dataset,
@@ -669,7 +669,7 @@ export function createApp(
       result.summary,
     );
 
-    store.setState({
+    await store.setState({
       ...state,
       dataset: result.dataset,
       inTransit: result.inTransit,
@@ -677,7 +677,7 @@ export function createApp(
       auditLog: nextAudit,
     });
 
-    const updated = store.getState();
+    const updated = await store.getState();
     const nextIntel = analyzeCoreIntelligence(
       updated.dataset,
       updated.inTransit,
@@ -699,9 +699,9 @@ export function createApp(
     '/api/procurement/:id/approve',
     requireAuth(env),
     requireRole(['DIRECTOR', 'OFFICER']),
-    (c) => {
+    async (c) => {
       const recId = c.req.param('id');
-      const state = store.getState();
+      const state = await store.getState();
       const actor = c.get('user');
       const snapshot = analyzeCoreIntelligence(
         state.dataset,
@@ -736,13 +736,13 @@ export function createApp(
         `Approved PO ${po.id} for ${po.quantity}u ${po.medicineName} at ${po.facilityName} ($${po.estimatedCost}, ETA Day ${po.arrivalDay})`,
       );
 
-      store.setState({
+      await store.setState({
         ...state,
         scheduledOrders: [...state.scheduledOrders, po],
         auditLog: nextAudit,
       });
 
-      const updated = store.getState();
+      const updated = await store.getState();
       const nextIntel = analyzeCoreIntelligence(
         updated.dataset,
         updated.inTransit,
@@ -782,7 +782,7 @@ export function createApp(
     if (!parsed.success) {
       return c.json({ error: 'Question must be 2–500 characters' }, 400);
     }
-    const state = store.getState();
+    const state = await store.getState();
     const actor = c.get('user');
     const snapshot = analyzeCoreIntelligence(
       state.dataset,
@@ -804,7 +804,7 @@ export function createApp(
         pendingCommand: result.command,
       });
     }
-    const execResult = executeCopilotCommand(result.command, store, actor, snapshot);
+    const execResult = await executeCopilotCommand(result.command, store, actor, snapshot);
     return c.json({
       ...result,
       actionStatus: execResult.actionStatus,
@@ -820,7 +820,7 @@ export function createApp(
     if (!parsed.success) {
       return c.json({ error: 'Invalid pending command payload' }, 400);
     }
-    const state = store.getState();
+    const state = await store.getState();
     const actor = c.get('user');
     const snapshot = analyzeCoreIntelligence(
       state.dataset,
@@ -828,7 +828,7 @@ export function createApp(
       state.rejectedPairs,
       state.scheduledOrders,
     );
-    const execResult = executeCopilotCommand(parsed.data.command, store, actor, snapshot);
+    const execResult = await executeCopilotCommand(parsed.data.command, store, actor, snapshot);
     return c.json(execResult);
   });
 
@@ -883,7 +883,7 @@ export function createApp(
   });
 
   app.post('/api/ai/enrich', requireAuth(env), async (c) => {
-    const state = store.getState();
+    const state = await store.getState();
     const snapshot = analyzeCoreIntelligence(
       state.dataset,
       state.inTransit,
@@ -902,7 +902,7 @@ export function createApp(
       const parsed = z
         .object({ proposalId: z.string().optional() })
         .safeParse(await c.req.json().catch(() => ({})));
-      const state = store.getState();
+      const state = await store.getState();
       const snapshot = analyzeCoreIntelligence(
         state.dataset,
         state.inTransit,

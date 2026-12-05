@@ -8,7 +8,7 @@ import { createRegionalPreset } from '../src/data/regionalPreset.js';
 import type { IntelligenceSnapshot } from '../src/engine/types.js';
 import { appendAuditEntry } from './audit.js';
 import type { SessionUser } from './auth.js';
-import type { Store } from './store.js';
+import type { Store, StoreState } from './store.js';
 import type { CopilotCommand } from './ai.js';
 
 export interface ExecutedActionResult {
@@ -17,16 +17,16 @@ export interface ExecutedActionResult {
   dashboard?: {
     scenarioId: string;
     currentSimDay: number;
-    dataset: ReturnType<Store['getState']>['dataset'];
-    inTransit: ReturnType<Store['getState']>['inTransit'];
-    scheduledOrders: ReturnType<Store['getState']>['scheduledOrders'];
-    auditLog: ReturnType<Store['getState']>['auditLog'];
+    dataset: StoreState['dataset'];
+    inTransit: StoreState['inTransit'];
+    scheduledOrders: StoreState['scheduledOrders'];
+    auditLog: StoreState['auditLog'];
     intelligence: IntelligenceSnapshot;
   };
 }
 
-function buildDashboard(store: Store) {
-  const updated = store.getState();
+async function buildDashboard(store: Store) {
+  const updated = await store.getState();
   const intelligence = analyzeCoreIntelligence(
     updated.dataset,
     updated.inTransit,
@@ -77,12 +77,12 @@ export function describeCopilotCommand(
   return null;
 }
 
-export function executeCopilotCommand(
+export async function executeCopilotCommand(
   command: CopilotCommand | undefined,
   store: Store,
   actor: SessionUser,
   snapshot: IntelligenceSnapshot,
-): ExecutedActionResult {
+): Promise<ExecutedActionResult> {
   if (!command || command.type === 'NONE') {
     return { actionStatus: 'NONE' };
   }
@@ -106,7 +106,7 @@ export function executeCopilotCommand(
   }
 
   const aiActor: SessionUser = { ...actor, name: `${actor.name} (AI Copilot)` };
-  const state = store.getState();
+  const state = await store.getState();
 
   if (command.type === 'STEP_SIMULATION') {
     const result = advanceSimulationDays(
@@ -123,7 +123,7 @@ export function executeCopilotCommand(
       `day-${result.dataset.currentSimDay}`,
       `AI Copilot advanced +${command.days}d to Day ${result.dataset.currentSimDay} (delivered ${result.deliveredShipments} transfers, ${result.deliveredOrders} POs)`,
     );
-    store.setState({
+    await store.setState({
       ...state,
       currentSimDay: result.dataset.currentSimDay,
       dataset: result.dataset,
@@ -135,7 +135,7 @@ export function executeCopilotCommand(
     return {
       actionStatus: 'EXECUTED',
       actionTaken: `Advanced simulation +${command.days}d to Day ${result.dataset.currentSimDay}.`,
-      dashboard: buildDashboard(store),
+      dashboard: await buildDashboard(store),
     };
   }
 
@@ -152,7 +152,7 @@ export function executeCopilotCommand(
       command.scenarioId,
       `AI Copilot switched scenario to ${command.scenarioId}`,
     );
-    store.setState({
+    await store.setState({
       ...state,
       scenarioId: command.scenarioId,
       currentSimDay: 0,
@@ -165,7 +165,7 @@ export function executeCopilotCommand(
     return {
       actionStatus: 'EXECUTED',
       actionTaken: `Switched active scenario to ${command.scenarioId}.`,
-      dashboard: buildDashboard(store),
+      dashboard: await buildDashboard(store),
     };
   }
 
@@ -182,7 +182,7 @@ export function executeCopilotCommand(
       state.scenarioId,
       `AI Copilot reset ${state.scenarioId} to Day 0 baseline`,
     );
-    store.setState({
+    await store.setState({
       ...state,
       currentSimDay: 0,
       dataset,
@@ -194,7 +194,7 @@ export function executeCopilotCommand(
     return {
       actionStatus: 'EXECUTED',
       actionTaken: `Reset ${state.scenarioId} to Day 0 baseline.`,
-      dashboard: buildDashboard(store),
+      dashboard: await buildDashboard(store),
     };
   }
 
@@ -248,7 +248,7 @@ export function executeCopilotCommand(
       command.shockType,
       `AI Copilot injected ${result.summary}`,
     );
-    store.setState({
+    await store.setState({
       ...state,
       dataset: result.dataset,
       inTransit: result.inTransit,
@@ -258,7 +258,7 @@ export function executeCopilotCommand(
     return {
       actionStatus: 'EXECUTED',
       actionTaken: `Injected shock: ${result.summary}`,
-      dashboard: buildDashboard(store),
+      dashboard: await buildDashboard(store),
     };
   }
 
@@ -296,7 +296,7 @@ export function executeCopilotCommand(
         proposal.id,
         `AI Copilot rejected ${proposal.quantity}u ${proposal.medicineName} (${proposal.fromFacilityName} -> ${proposal.toFacilityName})`,
       );
-      store.setState({
+      await store.setState({
         ...state,
         rejectedPairs: [...state.rejectedPairs, pairKey],
         auditLog: nextAudit,
@@ -304,7 +304,7 @@ export function executeCopilotCommand(
       return {
         actionStatus: 'EXECUTED',
         actionTaken: `Rejected transfer ${proposal.fromFacilityName} -> ${proposal.toFacilityName} (${proposal.quantity}u ${proposal.medicineName}).`,
-        dashboard: buildDashboard(store),
+        dashboard: await buildDashboard(store),
       };
     }
 
@@ -367,7 +367,7 @@ export function executeCopilotCommand(
       `AI Copilot ${actionType === 'TRANSFER_MODIFIED' ? 'modified & approved' : 'approved'} ${requestedQty}u ${proposal.medicineName} (${proposal.fromFacilityName} -> ${proposal.toFacilityName}, Batch ${proposal.batchId}, ETA Day ${shipment.arrivalDay})`,
     );
 
-    store.setState({
+    await store.setState({
       ...state,
       dataset: { ...state.dataset, batches: updatedBatches },
       inTransit: [...state.inTransit, shipment],
@@ -376,7 +376,7 @@ export function executeCopilotCommand(
     return {
       actionStatus: 'EXECUTED',
       actionTaken: `Approved ${requestedQty}u ${proposal.medicineName} transfer (${proposal.fromFacilityName} -> ${proposal.toFacilityName}, ETA Day ${shipment.arrivalDay}).`,
-      dashboard: buildDashboard(store),
+      dashboard: await buildDashboard(store),
     };
   }
 
@@ -424,7 +424,7 @@ export function executeCopilotCommand(
       `AI Copilot approved PO for ${order.quantity}u ${order.medicineName} at ${order.facilityName} (ETA Day ${order.arrivalDay})`,
     );
 
-    store.setState({
+    await store.setState({
       ...state,
       scheduledOrders: [...state.scheduledOrders, order],
       auditLog: nextAudit,
@@ -432,7 +432,7 @@ export function executeCopilotCommand(
     return {
       actionStatus: 'EXECUTED',
       actionTaken: `Approved PO for ${order.quantity}u ${order.medicineName} at ${order.facilityName} (ETA Day ${order.arrivalDay}).`,
-      dashboard: buildDashboard(store),
+      dashboard: await buildDashboard(store),
     };
   }
 
