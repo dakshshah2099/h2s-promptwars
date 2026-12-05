@@ -5,6 +5,7 @@ import {
   FastForward,
   FileSpreadsheet,
   History,
+  Keyboard,
   LayoutGrid,
   LogOut,
   Menu,
@@ -74,6 +75,7 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const shockDialogRef = useRef<HTMLDialogElement>(null);
   const importDialogRef = useRef<HTMLDialogElement>(null);
+  const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
 
   const loadDashboard = useCallback(async () => {
     const res = await fetch('/api/dashboard');
@@ -113,6 +115,74 @@ export function App() {
       setDashboard(null);
     }
   }, [user, loadDashboard]);
+
+  useEffect(() => {
+    if (!user) return;
+    const tabOrder: ActiveTab[] = [
+      'overview',
+      'inventory',
+      'expiry',
+      'redistribution',
+      'procurement',
+      'audit',
+    ];
+
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+        return;
+      }
+      if (e.key === '[') {
+        e.preventDefault();
+        setSidebarCollapsed((c) => !c);
+        return;
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        setActiveTab('overview');
+        setMobileNavOpen(false);
+        requestAnimationFrame(() => {
+          const input = document.querySelector<HTMLInputElement>(
+            'input[aria-label="Ask AI Supply Copilot"]',
+          );
+          input?.focus();
+        });
+        return;
+      }
+      if (e.key === '?') {
+        e.preventDefault();
+        if (shortcutsDialogRef.current?.open) {
+          shortcutsDialogRef.current.close();
+        } else {
+          shortcutsDialogRef.current?.showModal();
+        }
+        return;
+      }
+      const idx = Number(e.key) - 1;
+      if (idx >= 0 && idx < tabOrder.length) {
+        e.preventDefault();
+        setActiveTab(tabOrder[idx]!);
+        setMobileNavOpen(false);
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user]);
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -358,6 +428,34 @@ export function App() {
         <div className="space-y-1.5 border-t border-[#E5DFD3] p-2.5">
           <button
             type="button"
+            onClick={() => shortcutsDialogRef.current?.showModal()}
+            aria-label="Keyboard shortcuts"
+            title={sidebarCollapsed ? 'Keyboard shortcuts (?)' : undefined}
+            className={`group relative hidden w-full items-center gap-2.5 rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium text-[#57534E] transition-colors hover:bg-[#F4F1EA] hover:text-[#1C1917] md:flex ${
+              sidebarCollapsed ? 'justify-center px-2' : 'justify-between'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Keyboard className="h-4 w-4 shrink-0 text-[#8C5A2B]" aria-hidden="true" />
+              <span className={sidebarCollapsed ? 'hidden' : ''}>Shortcuts</span>
+            </span>
+            {!sidebarCollapsed && (
+              <kbd className="rounded border border-[#D4CBBC] bg-[#FBFBF9] px-1.5 py-0.5 font-mono-code text-[10px] text-[#57534E]">
+                ?
+              </kbd>
+            )}
+            {sidebarCollapsed && (
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#D4CBBC] bg-[#1C1917] px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 md:block"
+              >
+                Shortcuts (?)
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
             aria-expanded={!sidebarCollapsed}
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -592,6 +690,44 @@ export function App() {
             userRole={user.role}
             onImport={handleImport}
           />
+          <dialog
+            ref={shortcutsDialogRef}
+            aria-labelledby="shortcuts-dialog-title"
+            className="m-auto w-full max-w-sm rounded-2xl border border-[#D4CBBC] bg-white p-5 text-[#1C1917]"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-3">
+              <h2 id="shortcuts-dialog-title" className="font-display text-lg font-bold">
+                Keyboard Shortcuts
+              </h2>
+              <form method="dialog">
+                <button
+                  type="submit"
+                  aria-label="Close shortcuts"
+                  className="rounded-lg border border-[#D4CBBC] p-1 text-[#57534E] hover:bg-[#F4F1EA]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </form>
+            </div>
+            <dl className="mt-3 space-y-2 text-xs">
+              {[
+                ['1 – 6', 'Switch workspace views'],
+                ['[', 'Collapse or expand sidebar'],
+                ['/', 'Focus AI Supply Copilot'],
+                ['?', 'Toggle this shortcuts guide'],
+                ['Esc', 'Close active modal or menu'],
+              ].map(([keyLabel, desc]) => (
+                <div key={keyLabel} className="flex items-center justify-between gap-3 py-1">
+                  <dt className="text-[#57534E]">{desc}</dt>
+                  <dd>
+                    <kbd className="rounded border border-[#D4CBBC] bg-[#F4F1EA] px-2 py-0.5 font-mono-code text-[11px] font-semibold text-[#1C1917]">
+                      {keyLabel}
+                    </kbd>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </dialog>
         </>
       )}
     </div>

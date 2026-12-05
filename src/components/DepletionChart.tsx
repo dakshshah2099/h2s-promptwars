@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FacilityMedicineForecast } from '../engine/types.js';
+import { Combobox } from './Combobox.js';
 
 interface DepletionChartProps {
   forecasts: FacilityMedicineForecast[];
@@ -142,39 +143,38 @@ export function DepletionChart({ forecasts, selectedKey, onSelectKey }: Depletio
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium text-[#57534E]">
-          <label className="flex items-center gap-1.5">
-            <span>Facility</span>
-            <select
-              aria-label="Select facility for depletion curve"
-              value={activeFacilityId}
-              onChange={(e) => handleFacilityChange(e.target.value)}
-              className="rounded-lg border border-[#D4CBBC] bg-[#FBFBF9] px-2.5 py-1.5 text-xs font-medium text-[#1C1917]"
-            >
-              {facilities.map((fac) => (
-                <option key={fac.id} value={fac.id}>
-                  {fac.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <Combobox
+            label="Facility"
+            ariaLabel="Select facility for depletion curve"
+            value={activeFacilityId}
+            placeholder="Search facility…"
+            options={facilities.map((fac) => ({
+              value: fac.id,
+              label: fac.name,
+            }))}
+            onChange={handleFacilityChange}
+          />
 
-          <label className="flex items-center gap-1.5">
-            <span>Stock</span>
-            <select
-              aria-label="Select stocked commodity or layered view"
-              value={activeSeriesValue}
-              onChange={(e) => handleMedicineChange(e.target.value)}
-              className="rounded-lg border border-[#D4CBBC] bg-[#FBFBF9] px-2.5 py-1.5 text-xs font-medium text-[#1C1917]"
-            >
-              <option value="ALL">All Commodities (Layered · {facilityForecasts.length})</option>
-              {facilityForecasts.map((f) => (
-                <option key={f.medicineId} value={f.medicineId}>
-                  {f.medicineName} ({f.onHandStock}u · {f.riskLevel})
-                </option>
-              ))}
-            </select>
-          </label>
+          <Combobox
+            label="Stock"
+            ariaLabel="Select stocked commodity or layered view"
+            value={activeSeriesValue}
+            placeholder="Search medicine…"
+            options={[
+              {
+                value: 'ALL',
+                label: `All Commodities (Layered · ${facilityForecasts.length})`,
+                meta: 'Overlay all stocked medicines',
+              },
+              ...facilityForecasts.map((f) => ({
+                value: f.medicineId,
+                label: f.medicineName,
+                meta: `${f.onHandStock}u · ${f.riskLevel}`,
+              })),
+            ]}
+            onChange={handleMedicineChange}
+          />
         </div>
       </div>
 
