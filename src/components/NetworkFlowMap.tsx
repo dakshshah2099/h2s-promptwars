@@ -100,21 +100,52 @@ export function NetworkFlowMap({
 
   if (facilities.length === 0) return null;
 
-  const width = 680;
-  const height = 340;
-  const cx = 340;
-  const cy = facilities.length <= 3 ? 182 : 170;
-  const rx = facilities.length <= 3 ? 205 : 230;
-  const ry = facilities.length <= 3 ? 115 : 122;
+  const width = 720;
+  const height = Math.max(340, Math.min(460, 260 + facilities.length * 16));
+  const padX = 64;
+  const padY = 52;
+  const cx = width / 2;
+  const cy = height / 2;
 
   const coords = new Map<string, { x: number; y: number }>();
-  facilities.forEach((f, idx) => {
-    const angle = (idx / facilities.length) * Math.PI * 2 - Math.PI / 2;
-    coords.set(f.id, {
-      x: cx + Math.cos(angle) * rx,
-      y: cy + Math.sin(angle) * ry,
+  if (facilities.length <= 8) {
+    const rx = cx - padX;
+    const ry = cy - padY;
+    facilities.forEach((f, idx) => {
+      const angle = (idx / facilities.length) * Math.PI * 2 - Math.PI / 2;
+      coords.set(f.id, {
+        x: cx + Math.cos(angle) * rx,
+        y: cy + Math.sin(angle) * ry,
+      });
     });
-  });
+  } else {
+    // Multi-ring layout for larger imported networks
+    const innerCount = Math.ceil(facilities.length * 0.38);
+    const outerCount = facilities.length - innerCount;
+    facilities.forEach((f, idx) => {
+      const isInner = idx < innerCount;
+      const ringIdx = isInner ? idx : idx - innerCount;
+      const ringTotal = isInner ? innerCount : outerCount;
+      const rx = (cx - padX) * (isInner ? 0.48 : 1);
+      const ry = (cy - padY) * (isInner ? 0.48 : 1);
+      const angle = (ringIdx / ringTotal) * Math.PI * 2 - Math.PI / 2 + (isInner ? 0.3 : 0);
+      coords.set(f.id, {
+        x: cx + Math.cos(angle) * rx,
+        y: cy + Math.sin(angle) * ry,
+      });
+    });
+  }
+
+  // Fit viewBox tightly around actual node bounds + arc margin
+  const allPos = Array.from(coords.values());
+  const minX = Math.min(...allPos.map((p) => p.x)) - 62;
+  const maxX = Math.max(...allPos.map((p) => p.x)) + 62;
+  const minY = Math.min(...allPos.map((p) => p.y)) - 48;
+  const maxY = Math.max(...allPos.map((p) => p.y)) + 48;
+  const vbW = Math.max(320, maxX - minX);
+  const vbH = Math.max(220, maxY - minY);
+  const fitCx = minX + vbW / 2;
+  const fitCy = minY + vbH / 2;
 
   // Group proposals by directed (from -> to) corridor so parallel medicines never overlap
   const corridorMap = new Map<string, CorridorGroup>();
@@ -271,7 +302,7 @@ export function NetworkFlowMap({
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.45fr_1fr]">
-        <div className="relative overflow-hidden overscroll-contain rounded-lg border border-[#E5DFD3] bg-[#FBFBF9]">
+        <div className="relative flex min-h-[300px] overflow-hidden overscroll-contain rounded-lg border border-[#E5DFD3] bg-[#FBFBF9]">
           <div className="absolute left-3 top-3 z-10 flex flex-col overflow-hidden rounded-lg border border-[#D4CBBC] bg-white">
             <button
               type="button"
@@ -305,14 +336,14 @@ export function NetworkFlowMap({
 
           <svg
             ref={svgRef}
-            viewBox={`0 0 ${width} ${height}`}
-            preserveAspectRatio="xMidYMid slice"
+            viewBox={`${minX.toFixed(1)} ${minY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`}
+            preserveAspectRatio="xMidYMid meet"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerUp}
             style={{ touchAction: 'none' }}
-            className={`aspect-[2/1] w-full min-h-[280px] select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+            className={`h-full min-h-[300px] w-full select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
             role="img"
             aria-label="Interactive facility redistribution course map"
           >
@@ -342,7 +373,7 @@ export function NetworkFlowMap({
             </defs>
 
             <g
-              transform={`translate(${cx} ${cy}) scale(${zoom}) translate(${-cx + pan.x} ${-cy + pan.y})`}
+              transform={`translate(${fitCx} ${fitCy}) scale(${zoom}) translate(${-fitCx + pan.x} ${-fitCy + pan.y})`}
             >
               {[90, 160, 230, 310, 390].map((r) => (
                 <ellipse
