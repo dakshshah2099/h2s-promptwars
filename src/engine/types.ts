@@ -1,0 +1,130 @@
+export type OperatorRole = 'DIRECTOR' | 'OFFICER' | 'PHARMACIST';
+
+export type FacilityType = 'CLINIC' | 'HOSPITAL' | 'DEPOT';
+export type MedicineCriticality = 'LIFE_SAVING' | 'ESSENTIAL' | 'STANDARD';
+export type StockoutRiskLevel = 'CRITICAL' | 'WARNING' | 'HEALTHY' | 'SURPLUS';
+export type ExpiryUrgency = 'CRITICAL' | 'HIGH' | 'MODERATE' | 'LOW';
+
+export interface Facility {
+  id: string;
+  name: string;
+  type: FacilityType;
+  region: string;
+  maxStorageUnits: number;
+  coldChainEnabled: boolean;
+}
+
+export interface Medicine {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  unitCost: number;
+  criticality: MedicineCriticality;
+  requiresColdChain: boolean;
+  supplierLeadTimeDays: number;
+  minOrderQty: number;
+}
+
+export interface Batch {
+  id: string;
+  facilityId: string;
+  medicineId: string;
+  quantity: number;
+  expiryDay: number;
+  receivedDay: number;
+}
+
+export interface ConsumptionRecord {
+  facilityId: string;
+  medicineId: string;
+  dailyHistory: number[];
+}
+
+export interface TransportRoute {
+  fromFacilityId: string;
+  toFacilityId: string;
+  distanceKm: number;
+  transitDays: number;
+  maxTransferUnits: number;
+  coldChainCapable: boolean;
+  costPerUnit: number;
+  disrupted?: boolean;
+}
+
+export interface NetworkDataset {
+  scenarioId: 'classic-3-facility' | 'regional-6-facility' | 'custom-import';
+  currentSimDay: number;
+  facilities: Facility[];
+  medicines: Medicine[];
+  batches: Batch[];
+  consumption: ConsumptionRecord[];
+  routes: TransportRoute[];
+}
+
+export interface DailyForecastPoint {
+  day: number;
+  expectedDemand: number;
+  upper90Demand: number;
+  projectedOnHand: number;
+}
+
+export interface FacilityMedicineForecast {
+  facilityId: string;
+  facilityName: string;
+  medicineId: string;
+  medicineName: string;
+  avgDailyDemand: number;
+  trendPct: number;
+  trendDirection: 'RISING' | 'FALLING' | 'STABLE';
+  demandStdDev: number;
+  onHandStock: number;
+  atRiskStock: number;
+  usableStock: number;
+  daysOfSupply: number;
+  predictedStockoutDay: number | null;
+  riskLevel: StockoutRiskLevel;
+  batches: Array<Batch & { daysRemaining: number; atRiskUnits: number }>;
+  series14d: DailyForecastPoint[];
+}
+
+export interface ExpiryRiskItem {
+  batchId: string;
+  facilityId: string;
+  facilityName: string;
+  medicineId: string;
+  medicineName: string;
+  quantity: number;
+  expiryDay: number;
+  daysRemaining: number;
+  localConsumableUnits: number;
+  atRiskUnits: number;
+  wasteValue: number;
+  urgency: ExpiryUrgency;
+  recommendedAction: 'REDISTRIBUTE_SURPLUS' | 'PRIORITY_FEFO_DISPENSE' | 'SUPPLIER_ROTATION';
+}
+
+export interface DecisionBriefing {
+  id: string;
+  severity: 'CRITICAL' | 'WARNING' | 'INFO';
+  category: 'STOCKOUT' | 'EXPIRY' | 'REDISTRIBUTION' | 'PROCUREMENT';
+  title: string;
+  rootCause: string;
+  affectedScope: string;
+  recommendedAction: string;
+  counterfactual: string;
+}
+
+export interface IntelligenceSnapshot {
+  currentSimDay: number;
+  forecasts: FacilityMedicineForecast[];
+  expiryRisks: ExpiryRiskItem[];
+  briefings: DecisionBriefing[];
+  kpis: {
+    criticalStockouts: number;
+    warningStockouts: number;
+    atRiskUnitsTotal: number;
+    atRiskValueTotal: number;
+    totalOnHandUnits: number;
+  };
+}

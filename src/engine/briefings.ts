@@ -1,0 +1,100 @@
+import { forecastFacilityMedicine } from './forecast.js';
+import { analyzeExpiry } from './expiry.js';
+import type {
+  DecisionBriefing,
+  ExpiryRiskItem,
+  FacilityMedicineForecast,
+  IntelligenceSnapshot,
+  NetworkDataset,
+} from './types.js';
+
+export function buildCoreBriefings(
+  forecasts: FacilityMedicineForecast[],
+  expiryRisks: ExpiryRiskItem[],
+): DecisionBriefing[] {
+  const briefings: DecisionBriefing[] = [];
+
+  for (const f of forecasts) {
+    if (f.riskLevel !== 'CRITICAL' && f.riskLevel !== 'WARNING') continue;
+    const trendPhrase =
+      f.trendDirection === 'RISING'
+        ? `rising +${f.trendPct}%`
+        : f.trendDirection === 'FALLING'
+          ? `easing ${f.trendPct}%`
+          : 'steady';
+
+    briefings.push({
+      id: `brief-stockout-${f.facilityId}-${f.medicineId}`,
+      severity: f.riskLevel === 'CRITICAL' ? 'CRITICAL' : 'WARNING',
+      category: 'STOCKOUT',
+      title: `${f.facilityName} projected to run out of ${f.medicineName} in ${f.daysOfSupply} days`,
+      rootCause: `On-Hand Stock is ${f.onHandStock} units against ${f.avgDailyDemand}/day projected demand (${trendPhrase}), leaving ${f.usableStock} usable units.`,
+      affectedScope: `${f.facilityName} (${f.medicineName})`,
+      recommendedAction:
+        'Prioritize inbound Transfer Proposal from surplus/expiring partner facilities before issuing emergency procurement.',
+      counterfactual: `Do Nothing: stockout in ${f.daysOfSupply} days. Act Now: cover deficit via network redistribution.`,
+    });
+  }
+
+  for (const e of expiryRisks) {
+    if (e.atRiskUnits <= 0) continue;
+    briefings.push({
+      id: `brief-expiry-${e.batchId}`,
+      severity: e.urgency === 'CRITICAL' || e.urgency === 'HIGH' ? 'WARNING' : 'INFO',
+      category: 'EXPIRY',
+      title: `${e.atRiskUnits} units of ${e.medicineName} at ${e.facilityName} face expiry waste`,
+      rootCause: `Batch ${e.batchId} (${e.quantity} units) expires in ${e.daysRemaining} days; local FEFO demand consumes only ${e.localConsumableUnits} units before expiry.`,
+      affectedScope: `${e.facilityName} · Batch ${e.batchId}`,
+      recommendedAction: `Redistribute ${e.atRiskUnits} At-Risk units to deficit facilities before Day ${e.expiryDay}.`,
+      counterfactual: `Do Nothing: ${e.atRiskUnits} units ($${e.wasteValue}) spoil. Act Now: rescue expiring stock.`,
+    });
+  }
+
+  return briefings.sort((a, b) => {
+    const rank = { CRITICAL: 0, WARNING: 1, INFO: 2 };
+    return rank[a.severity] - rank[b.severity];
+  });
+}
+
+export function analyzeCoreIntelligence(dataset: NetworkDataset): IntelligenceSnapshot {
+  const forecasts: FacilityMedicineForecast[] = [];
+
+  for (const facility of dataset.facilities) {
+    for (const medicine of dataset.medicines) {
+      const batches = dataset.batches.filter(
+        (b) => b.facilityId === facility.id && b.medicineId === medicine.id,
+      );
+      const record = dataset.consumption.find(
+        (c) => c.facilityId === facility.id && c.medicineId === medicine.id,
+      );
+      forecasts.push(
+        forecastFacilityMedicine(
+          facility,
+          medicine,
+          batches,
+          record?.dailyHistory ?? [1],
+          dataset.currentSimDay,
+        ),
+      );
+    }
+  }
+
+  const expiryRisks = analyzeExpiry(forecasts, dataset.medicines);
+  const briefings = buildCoreBriefings(forecasts, expiryRisks);
+
+  return {
+    currentSimDay: dataset.currentSimDay,
+    forecasts,
+    expiryRisks,
+    briefings,
+    kpis: {
+      criticalStockouts: forecasts.filter((f) => f.riskLevel === 'CRITICAL').length,
+      warningStockouts: forecasts.filter((f) => f.riskLevel === 'WARNING').length,
+      atRiskUnitsTotal: expiryRisks.reduce((sum, e) => sum + e.atRiskUnits, 0),
+      atRiskValueTotal: Number(
+        expiryRisks.reduce((sum, e) => sum + e.wasteValue, 0).toFixed(2),
+      ),
+      totalOnHandUnits: forecasts.reduce((sum, f) => sum + f.onHandStock, 0),
+    },
+  };
+}

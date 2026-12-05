@@ -4,10 +4,10 @@
 
 **Blocked by:** 01 (Workspace, Tooling, Minimal Env, Migrations, Health & App Shell)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] All forecasting, expiry, and `daysOfSupply` functions accept an explicit `currentSimDay` simulated clock parameter with zero dependence on wall-clock `Date.now()`.
-- [ ] Damped Holt double exponential smoothing ($\alpha = 0.35, \beta = 0.15, \phi = 0.92$) computes baseline level, demand trend %, residual volatility ($\sigma$), and 14-day confidence intervals from historical consumption.
-- [ ] Day-by-day **FEFO** depletion simulation identifies **At-Risk Stock**, **Usable Stock**, projected waste cost, urgency tiers, and exact `daysOfSupply` accounting for mid-horizon **Batch** expirations.
-- [ ] Classic 3-**Facility** demo dataset reproduces Facility A running out of `Medicine X` (`5` units) in `~4.0` days (`CRITICAL`) and Facility B holding `100` units of `Medicine X` with an expiring **Batch** containing **At-Risk Stock** before local consumption, plus structured causal **Decision Briefings**.
-- [ ] Definition of Done verified: `tsc --noEmit`, ESLint, and thorough Vitest suite covering Holt trends, FEFO expiry cutoffs, simulated clock shifts, and exact 3-**Facility** assertions pass (pure engine slice; no UI smoke required).
+- [x] All forecasting, expiry, and `daysOfSupply` functions accept an explicit `currentSimDay` simulated clock parameter with zero dependence on wall-clock `Date.now()`.
+- [x] Damped Holt double exponential smoothing ($\alpha = 0.35, \beta = 0.15, \phi = 0.92$) computes baseline level, demand trend %, residual volatility ($\sigma$), and 14-day confidence intervals from historical consumption.
+- [x] Day-by-day **FEFO** depletion simulation identifies **At-Risk Stock**, **Usable Stock**, projected waste cost, urgency tiers, and exact `daysOfSupply` accounting for mid-horizon **Batch** expirations.
+- [x] Classic 3-**Facility** demo dataset reproduces Facility A running out of `Medicine X` (`5` units) in `~4.0` days (`CRITICAL`) and Facility B holding `100` units of `Medicine X` with an expiring **Batch** containing **At-Risk Stock** before local consumption, plus structured causal **Decision Briefings**.
+- [x] Definition of Done verified: `tsc --noEmit`, ESLint, and thorough Vitest suite covering Holt trends, FEFO expiry cutoffs, simulated clock shifts, and exact 3-**Facility** assertions pass (pure engine slice; no UI smoke required).
