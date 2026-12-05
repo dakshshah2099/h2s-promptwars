@@ -22,8 +22,20 @@ export function generateTransferProposals(
   rejectedPairs: string[] = [],
 ): TransferProposal[] {
   const medMap = new Map(dataset.medicines.map((m) => [m.id, m]));
+  const facilityMap = new Map(dataset.facilities.map((f) => [f.id, f]));
   const rejectedSet = new Set(rejectedPairs);
   const proposals: TransferProposal[] = [];
+
+  const facilityHeadroom = new Map<string, number>();
+  for (const fac of dataset.facilities) {
+    const onHand = dataset.batches
+      .filter((b) => b.facilityId === fac.id)
+      .reduce((sum, b) => sum + b.quantity, 0);
+    const inbound = inTransit
+      .filter((s) => s.toFacilityId === fac.id)
+      .reduce((sum, s) => sum + s.quantity, 0);
+    facilityHeadroom.set(fac.id, Math.max(0, fac.maxStorageUnits - onHand - inbound));
+  }
 
   for (const med of dataset.medicines) {
     const medForecasts = forecasts.filter((f) => f.medicineId === med.id);
@@ -39,7 +51,7 @@ export function generateTransferProposals(
           0,
           Math.ceil(RECIPIENT_TARGET_DAYS * f.avgDailyDemand - effectiveStock),
         );
-        return { forecast: f, effectiveDays, deficitUnits };
+        return { forecast: f, inboundQty, effectiveStock, effectiveDays, deficitUnits };
       })
       .filter((r) => r.effectiveDays < RECIPIENT_TRIGGER_DAYS && r.deficitUnits >= 1)
       .sort((a, b) => a.effectiveDays - b.effectiveDays);
@@ -61,132 +73,160 @@ export function generateTransferProposals(
       return {
         forecast: f,
         donatableRemaining: totalDonatable,
+        onHandRemaining: f.onHandStock,
         batchPools,
       };
     });
 
     for (const rec of recipients) {
       let stillNeeded = rec.deficitUnits;
-      if (stillNeeded <= 0) continue;
+      let recEffectiveStock = rec.effectiveStock;
+      let recHeadroom = facilityHeadroom.get(rec.forecast.facilityId) ?? Infinity;
+      const usedBatchKeys = new Set<string>();
+      const recFac = facilityMap.get(rec.forecast.facilityId);
 
-      const candidates: Array<{
-        proposal: TransferProposal;
-        donorIdx: number;
-        batchIdx: number;
-        qty: number;
-        atRiskUsed: number;
-      }> = [];
-
-      for (let dIdx = 0; dIdx < donorPools.length; dIdx++) {
-        const donor = donorPools[dIdx]!;
-        if (donor.forecast.facilityId === rec.forecast.facilityId) continue;
-        if (donor.donatableRemaining < 1) continue;
-
-        const pairKey = `${donor.forecast.facilityId}::${rec.forecast.facilityId}::${med.id}`;
-        if (rejectedSet.has(pairKey)) continue;
-
-        const route = dataset.routes.find(
-          (r) =>
-            !r.disrupted &&
-            r.fromFacilityId === donor.forecast.facilityId &&
-            r.toFacilityId === rec.forecast.facilityId,
+      while (stillNeeded > 0 && recHeadroom >= 1) {
+        const recEffectiveDays = Number(
+          (recEffectiveStock / Math.max(0.1, rec.forecast.avgDailyDemand)).toFixed(1),
         );
-        if (!route) continue;
-        if (med.requiresColdChain && !route.coldChainCapable) continue;
 
-        for (let bIdx = 0; bIdx < donor.batchPools.length; bIdx++) {
-          const bp = donor.batchPools[bIdx]!;
-          if (bp.remainingAvailable < 1) continue;
+        const candidates: Array<{
+          proposal: TransferProposal;
+          donorIdx: number;
+          batchIdx: number;
+          batchKey: string;
+          qty: number;
+          atRiskUsed: number;
+        }> = [];
 
-          const remainingShelf = bp.batch.expiryDay - dataset.currentSimDay;
-          if (remainingShelf <= route.transitDays + 2) continue;
+        for (let dIdx = 0; dIdx < donorPools.length; dIdx++) {
+          const donor = donorPools[dIdx]!;
+          if (donor.forecast.facilityId === rec.forecast.facilityId) continue;
+          if (donor.donatableRemaining < 1) continue;
 
-          const recipientConsumableBeforeExpiry = Math.floor(
-            (remainingShelf - route.transitDays) * rec.forecast.avgDailyDemand,
+          const pairKey = `${donor.forecast.facilityId}::${rec.forecast.facilityId}::${med.id}`;
+          if (rejectedSet.has(pairKey)) continue;
+
+          const route = dataset.routes.find(
+            (r) =>
+              !r.disrupted &&
+              r.fromFacilityId === donor.forecast.facilityId &&
+              r.toFacilityId === rec.forecast.facilityId,
           );
-          if (recipientConsumableBeforeExpiry < 1) continue;
+          if (!route) continue;
 
-          const qty = Math.min(
-            stillNeeded,
-            donor.donatableRemaining,
-            bp.remainingAvailable,
-            route.maxTransferUnits,
-            recipientConsumableBeforeExpiry,
-          );
-          if (qty < 1) continue;
+          const donorFac = facilityMap.get(donor.forecast.facilityId);
+          const coldChainCapable =
+            route.coldChainCapable &&
+            Boolean(donorFac?.coldChainEnabled) &&
+            Boolean(recFac?.coldChainEnabled);
+          if (med.requiresColdChain && !coldChainCapable) continue;
 
-          const atRiskUsed = Math.min(qty, bp.atRiskRemaining);
-          const wasteValueRescued = Number((atRiskUsed * med.unitCost).toFixed(2));
-          const transportCost = Number((qty * route.costPerUnit).toFixed(2));
-          const recipientPostDays = Number(
-            (
-              rec.effectiveDays +
-              qty / Math.max(0.1, rec.forecast.avgDailyDemand)
-            ).toFixed(1),
-          );
-          const stockoutDaysSaved = Number(
-            Math.max(0, recipientPostDays - rec.effectiveDays).toFixed(1),
-          );
-          const donorPostStock = Math.max(0, donor.forecast.onHandStock - qty);
-          const donorPostDays = Number(
-            (donorPostStock / Math.max(0.1, donor.forecast.avgDailyDemand)).toFixed(1),
-          );
+          for (let bIdx = 0; bIdx < donor.batchPools.length; bIdx++) {
+            const bp = donor.batchPools[bIdx]!;
+            if (bp.remainingAvailable < 1) continue;
 
-          const critWeight = CRITICALITY_WEIGHT[med.criticality];
-          const score = Number(
-            (
-              stockoutDaysSaved * critWeight * 15 +
-              wasteValueRescued * 0.5 -
-              transportCost
-            ).toFixed(2),
-          );
+            const batchKey = `${donor.forecast.facilityId}::${bp.batch.id}`;
+            if (usedBatchKeys.has(batchKey)) continue;
 
-          const proposal: TransferProposal = {
-            id: `prop-${donor.forecast.facilityId}-${rec.forecast.facilityId}-${med.id}-${bp.batch.id}`,
-            fromFacilityId: donor.forecast.facilityId,
-            fromFacilityName: donor.forecast.facilityName,
-            toFacilityId: rec.forecast.facilityId,
-            toFacilityName: rec.forecast.facilityName,
-            medicineId: med.id,
-            medicineName: med.name,
-            batchId: bp.batch.id,
-            quantity: qty,
-            transitDays: route.transitDays,
-            transportCost,
-            wasteUnitsRescued: atRiskUsed,
-            wasteValueRescued,
-            stockoutDaysSaved,
-            donorPreDays: donor.forecast.daysOfSupply,
-            donorPostDays,
-            recipientPreDays: rec.effectiveDays,
-            recipientPostDays,
-            score,
-            constraints: {
-              coldChainOk: !med.requiresColdChain || route.coldChainCapable,
-              shelfLifeOk: remainingShelf > route.transitDays + 2,
-              donorSafeOk: true,
-              capacityOk: qty <= route.maxTransferUnits,
-            },
-            reasoning:
-              atRiskUsed > 0
-                ? `Moves ${qty} units from expiring Batch ${bp.batch.id} (${remainingShelf}d left) to cover ${rec.forecast.facilityName}'s ${rec.effectiveDays}d supply gap, extending coverage to ${recipientPostDays}d and rescuing ${atRiskUsed} At-Risk units ($${wasteValueRescued}).`
-                : `Transfers ${qty} surplus units from ${donor.forecast.facilityName} (retaining ${donorPostDays}d local buffer) to extend ${rec.forecast.facilityName} coverage from ${rec.effectiveDays}d to ${recipientPostDays}d.`,
-          };
+            const remainingShelf = bp.batch.expiryDay - dataset.currentSimDay;
+            if (remainingShelf <= route.transitDays + 2) continue;
 
-          candidates.push({ proposal, donorIdx: dIdx, batchIdx: bIdx, qty, atRiskUsed });
+            const recipientConsumableBeforeExpiry = Math.floor(
+              (remainingShelf - route.transitDays) * rec.forecast.avgDailyDemand,
+            );
+            if (recipientConsumableBeforeExpiry < 1) continue;
+
+            const qty = Math.min(
+              stillNeeded,
+              donor.donatableRemaining,
+              bp.remainingAvailable,
+              route.maxTransferUnits,
+              recipientConsumableBeforeExpiry,
+              recHeadroom,
+            );
+            if (qty < 1) continue;
+
+            const atRiskUsed = Math.min(qty, bp.atRiskRemaining);
+            const wasteValueRescued = Number((atRiskUsed * med.unitCost).toFixed(2));
+            const transportCost = Number((qty * route.costPerUnit).toFixed(2));
+            const recipientPostDays = Number(
+              (
+                recEffectiveDays +
+                qty / Math.max(0.1, rec.forecast.avgDailyDemand)
+              ).toFixed(1),
+            );
+            const stockoutDaysSaved = Number(
+              Math.max(0, recipientPostDays - recEffectiveDays).toFixed(1),
+            );
+            const donorPreDays = Number(
+              (donor.onHandRemaining / Math.max(0.1, donor.forecast.avgDailyDemand)).toFixed(1),
+            );
+            const donorPostStock = Math.max(0, donor.onHandRemaining - qty);
+            const donorPostDays = Number(
+              (donorPostStock / Math.max(0.1, donor.forecast.avgDailyDemand)).toFixed(1),
+            );
+
+            const critWeight = CRITICALITY_WEIGHT[med.criticality];
+            const score = Number(
+              (
+                stockoutDaysSaved * critWeight * 15 +
+                wasteValueRescued * 0.5 -
+                transportCost
+              ).toFixed(2),
+            );
+
+            const proposal: TransferProposal = {
+              id: `prop-${donor.forecast.facilityId}-${rec.forecast.facilityId}-${med.id}-${bp.batch.id}`,
+              fromFacilityId: donor.forecast.facilityId,
+              fromFacilityName: donor.forecast.facilityName,
+              toFacilityId: rec.forecast.facilityId,
+              toFacilityName: rec.forecast.facilityName,
+              medicineId: med.id,
+              medicineName: med.name,
+              batchId: bp.batch.id,
+              quantity: qty,
+              transitDays: route.transitDays,
+              transportCost,
+              wasteUnitsRescued: atRiskUsed,
+              wasteValueRescued,
+              stockoutDaysSaved,
+              donorPreDays,
+              donorPostDays,
+              recipientPreDays: recEffectiveDays,
+              recipientPostDays,
+              score,
+              constraints: {
+                coldChainOk: !med.requiresColdChain || coldChainCapable,
+                shelfLifeOk: remainingShelf > route.transitDays + 2,
+                donorSafeOk: true,
+                capacityOk: qty <= route.maxTransferUnits && qty <= recHeadroom,
+              },
+              reasoning:
+                atRiskUsed > 0
+                  ? `Moves ${qty} units from expiring Batch ${bp.batch.id} (${remainingShelf}d left) to cover ${rec.forecast.facilityName}'s ${recEffectiveDays}d supply gap, extending coverage to ${recipientPostDays}d and rescuing ${atRiskUsed} At-Risk units ($${wasteValueRescued}).`
+                  : `Transfers ${qty} surplus units from ${donor.forecast.facilityName} (retaining ${donorPostDays}d local buffer) to extend ${rec.forecast.facilityName} coverage from ${recEffectiveDays}d to ${recipientPostDays}d.`,
+            };
+
+            candidates.push({ proposal, donorIdx: dIdx, batchIdx: bIdx, batchKey, qty, atRiskUsed });
+          }
         }
-      }
 
-      candidates.sort((a, b) => b.proposal.score - a.proposal.score);
-      const best = candidates[0];
-      if (best) {
+        if (candidates.length === 0) break;
+        candidates.sort((a, b) => b.proposal.score - a.proposal.score);
+        const best = candidates[0]!;
         proposals.push(best.proposal);
+        usedBatchKeys.add(best.batchKey);
         const donor = donorPools[best.donorIdx]!;
         const bp = donor.batchPools[best.batchIdx]!;
         donor.donatableRemaining -= best.qty;
+        donor.onHandRemaining = Math.max(0, donor.onHandRemaining - best.qty);
         bp.remainingAvailable -= best.qty;
         bp.atRiskRemaining = Math.max(0, bp.atRiskRemaining - best.atRiskUsed);
         stillNeeded -= best.qty;
+        recEffectiveStock += best.qty;
+        recHeadroom -= best.qty;
+        facilityHeadroom.set(rec.forecast.facilityId, recHeadroom);
       }
     }
   }
@@ -201,6 +241,7 @@ export function validateTransferQuantity(
   proposal: TransferProposal,
   requestedQty: number,
   med: Medicine,
+  inTransit: InTransitShipment[] = [],
 ): { valid: boolean; reason?: string } {
   if (!Number.isInteger(requestedQty) || requestedQty < 1) {
     return { valid: false, reason: 'Quantity must be a positive integer.' };
@@ -214,11 +255,33 @@ export function validateTransferQuantity(
   if (!route) {
     return { valid: false, reason: 'Transport Route is unavailable or disrupted.' };
   }
-  if (med.requiresColdChain && !route.coldChainCapable) {
-    return { valid: false, reason: 'Route does not support cold-chain transport.' };
+  const donorFacility = dataset.facilities.find((f) => f.id === proposal.fromFacilityId);
+  const recFacility = dataset.facilities.find((f) => f.id === proposal.toFacilityId);
+  const coldChainCapable =
+    route.coldChainCapable &&
+    Boolean(donorFacility?.coldChainEnabled) &&
+    Boolean(recFacility?.coldChainEnabled);
+  if (med.requiresColdChain && !coldChainCapable) {
+    return { valid: false, reason: 'Route or facility does not support cold-chain transport.' };
   }
   if (requestedQty > route.maxTransferUnits) {
     return { valid: false, reason: `Exceeds route capacity (${route.maxTransferUnits} units).` };
+  }
+
+  if (recFacility) {
+    const recOnHand = dataset.batches
+      .filter((b) => b.facilityId === recFacility.id)
+      .reduce((sum, b) => sum + b.quantity, 0);
+    const recInbound = inTransit
+      .filter((s) => s.toFacilityId === recFacility.id)
+      .reduce((sum, s) => sum + s.quantity, 0);
+    const recHeadroom = Math.max(0, recFacility.maxStorageUnits - recOnHand - recInbound);
+    if (requestedQty > recHeadroom) {
+      return {
+        valid: false,
+        reason: `Exceeds recipient storage capacity (${recHeadroom} units headroom at ${recFacility.name}).`,
+      };
+    }
   }
 
   const donor = forecasts.find(
