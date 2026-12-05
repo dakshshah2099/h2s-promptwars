@@ -18,9 +18,9 @@ export function ShockDialog({
   routes,
   onSubmit,
 }: ShockDialogProps) {
-  const [shockType, setShockType] = useState<'DEMAND_SPIKE' | 'SUPPLIER_DELAY' | 'ROUTE_DISRUPTION'>(
-    'DEMAND_SPIKE',
-  );
+  const [shockType, setShockType] = useState<
+    'DEMAND_SPIKE' | 'SUPPLIER_DELAY' | 'ROUTE_DISRUPTION' | 'BATCH_SPOILAGE'
+  >('DEMAND_SPIKE');
   const [medicineId, setMedicineId] = useState<string>(medicines[0]?.id ?? '');
   const [facilityId, setFacilityId] = useState<string>('');
   const [routeKey, setRouteKey] = useState<string>(
@@ -44,6 +44,13 @@ export function ShockDialog({
           type: 'SUPPLIER_DELAY',
           medicineId: medicineId || (medicines[0]?.id ?? ''),
           extraDays: 5,
+        });
+      } else if (shockType === 'BATCH_SPOILAGE') {
+        await onSubmit({
+          type: 'BATCH_SPOILAGE',
+          medicineId: medicineId || undefined,
+          facilityId: facilityId || undefined,
+          spoilageFraction: 0.5,
         });
       } else {
         const [fromFacilityId = '', toFacilityId = ''] = routeKey.split('::');
@@ -91,7 +98,11 @@ export function ShockDialog({
             value={shockType}
             onChange={(e) =>
               setShockType(
-                e.target.value as 'DEMAND_SPIKE' | 'SUPPLIER_DELAY' | 'ROUTE_DISRUPTION',
+                e.target.value as
+                  | 'DEMAND_SPIKE'
+                  | 'SUPPLIER_DELAY'
+                  | 'ROUTE_DISRUPTION'
+                  | 'BATCH_SPOILAGE',
               )
             }
             className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -99,6 +110,7 @@ export function ShockDialog({
             <option value="DEMAND_SPIKE">Demand Spike (+75% consumption)</option>
             <option value="SUPPLIER_DELAY">Supplier Lead-Time Delay (+5 days)</option>
             <option value="ROUTE_DISRUPTION">Route Disruption (blocks route &amp; +2d transit)</option>
+            <option value="BATCH_SPOILAGE">Batch Spoilage (-50% batch stock)</option>
           </select>
         </div>
 
@@ -114,7 +126,9 @@ export function ShockDialog({
                 onChange={(e) => setMedicineId(e.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                {shockType === 'DEMAND_SPIKE' && <option value="">All Medicines</option>}
+                {(shockType === 'DEMAND_SPIKE' || shockType === 'BATCH_SPOILAGE') && (
+                  <option value="">All Medicines</option>
+                )}
                 {medicines.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -123,7 +137,7 @@ export function ShockDialog({
               </select>
             </div>
 
-            {shockType === 'DEMAND_SPIKE' && (
+            {(shockType === 'DEMAND_SPIKE' || shockType === 'BATCH_SPOILAGE') && (
               <div>
                 <label htmlFor="shock-fac" className="block font-medium text-slate-700">
                   Target Facility

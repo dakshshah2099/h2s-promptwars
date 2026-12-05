@@ -46,6 +46,14 @@ export function OverviewTab({
   const [enriching, setEnriching] = useState(false);
 
   const displayedBriefings = enrichedBriefings ?? briefings;
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | DecisionBriefing['category']>('ALL');
+  const [showAllBriefings, setShowAllBriefings] = useState(false);
+
+  const filteredBriefings =
+    categoryFilter === 'ALL'
+      ? displayedBriefings
+      : displayedBriefings.filter((b) => b.category === categoryFilter);
+  const visibleBriefings = showAllBriefings ? filteredBriefings : filteredBriefings.slice(0, 8);
 
   async function handleEnrichBriefings() {
     setEnriching(true);
@@ -158,21 +166,48 @@ export function OverviewTab({
             </button>
           </div>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          {(['ALL', 'STOCKOUT', 'EXPIRY', 'REDISTRIBUTION', 'PROCUREMENT'] as const).map((cat) => {
+            const count =
+              cat === 'ALL'
+                ? displayedBriefings.length
+                : displayedBriefings.filter((b) => b.category === cat).length;
+            const active = categoryFilter === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setCategoryFilter(cat);
+                  setShowAllBriefings(false);
+                }}
+                className={`rounded-full border px-2.5 py-0.5 font-mono-code text-[11px] font-semibold transition-colors ${
+                  active
+                    ? 'border-[#7B2CBF] bg-[#F5EEFC] text-[#7B2CBF]'
+                    : 'border-[#E5DFD3] bg-[#FBFBF9] text-[#57534E] hover:border-[#D4CBBC]'
+                }`}
+              >
+                {cat} ({count})
+              </button>
+            );
+          })}
+        </div>
         <div className="mt-4 space-y-3">
-          {displayedBriefings.length === 0 ? (
+          {filteredBriefings.length === 0 ? (
             <p className="text-sm text-[#57534E]">
               All facilities are within healthy safety buffers with no projected expiry waste.
             </p>
           ) : (
-            displayedBriefings.map((b, idx) => (
-              <article
-                key={b.id}
-                className="rounded-xl border border-[#E5DFD3] bg-[#FBFBF9] p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-semibold text-[#1C1917]">
-                    <span className="font-mono-code text-xs font-bold text-[#7B2CBF] tabular-nums">
-                      0{idx + 1}
+            <>
+              {visibleBriefings.map((b, idx) => (
+                <article
+                  key={b.id}
+                  className="rounded-xl border border-[#E5DFD3] bg-[#FBFBF9] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold text-[#1C1917]">
+                      <span className="font-mono-code text-xs font-bold text-[#7B2CBF] tabular-nums">
+                        {String(idx + 1).padStart(2, '0')}
                     </span>
                     {b.title}
                   </h3>
@@ -201,8 +236,20 @@ export function OverviewTab({
                     <dd className="mt-0.5">{b.counterfactual}</dd>
                   </div>
                 </dl>
-              </article>
-            ))
+                </article>
+              ))}
+              {filteredBriefings.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllBriefings((prev) => !prev)}
+                  className="w-full rounded-lg border border-[#D4CBBC] bg-[#FBFBF9] py-2 text-xs font-semibold text-[#57534E] hover:border-[#7B2CBF] hover:text-[#7B2CBF]"
+                >
+                  {showAllBriefings
+                    ? 'Show Top 8 Briefings'
+                    : `Show All ${filteredBriefings.length} Briefings`}
+                </button>
+              )}
+            </>
           )}
         </div>
       </section>
