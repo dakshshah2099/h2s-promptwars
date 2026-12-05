@@ -100,18 +100,19 @@ export function NetworkFlowMap({
 
   if (facilities.length === 0) return null;
 
-  const width = 640;
-  const height = 310;
-  const cx = 320;
-  const cy = 155;
-  const radius = facilities.length <= 3 ? 105 : 120;
+  const width = 680;
+  const height = 340;
+  const cx = 340;
+  const cy = facilities.length <= 3 ? 182 : 170;
+  const rx = facilities.length <= 3 ? 205 : 230;
+  const ry = facilities.length <= 3 ? 115 : 122;
 
   const coords = new Map<string, { x: number; y: number }>();
   facilities.forEach((f, idx) => {
     const angle = (idx / facilities.length) * Math.PI * 2 - Math.PI / 2;
     coords.set(f.id, {
-      x: cx + Math.cos(angle) * radius,
-      y: cy + Math.sin(angle) * radius,
+      x: cx + Math.cos(angle) * rx,
+      y: cy + Math.sin(angle) * ry,
     });
   });
 
@@ -305,12 +306,13 @@ export function NetworkFlowMap({
           <svg
             ref={svgRef}
             viewBox={`0 0 ${width} ${height}`}
+            preserveAspectRatio="xMidYMid slice"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerUp}
             style={{ touchAction: 'none' }}
-            className={`h-72 w-full select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+            className={`aspect-[2/1] w-full min-h-[280px] select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
             role="img"
             aria-label="Interactive facility redistribution course map"
           >
@@ -342,25 +344,25 @@ export function NetworkFlowMap({
             <g
               transform={`translate(${cx} ${cy}) scale(${zoom}) translate(${-cx + pan.x} ${-cy + pan.y})`}
             >
-              {[75, 130, 185, 245].map((r) => (
+              {[90, 160, 230, 310, 390].map((r) => (
                 <ellipse
                   key={r}
                   cx={cx + 24}
                   cy={cy - 8}
-                  rx={r * 1.35}
-                  ry={r * 0.72}
+                  rx={r * 1.45}
+                  ry={r * 0.78}
                   fill="none"
                   stroke="#EAE4D8"
                   strokeWidth="1"
                 />
               ))}
-              {[-60, 80, 220, 360, 500, 640].map((x) => (
+              {[-240, -100, 40, 180, 320, 460, 600, 740, 880].map((x) => (
                 <line
                   key={x}
                   x1={x}
-                  y1={-200}
+                  y1={-300}
                   x2={x}
-                  y2={height + 200}
+                  y2={height + 300}
                   stroke="#F1EDE4"
                   strokeWidth="1"
                 />
