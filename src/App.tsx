@@ -30,7 +30,7 @@ import { AuditTab } from './components/AuditTab.js';
 import { ShockDialog } from './components/ShockDialog.js';
 import { ImportExportDialog } from './components/ImportExportDialog.js';
 import { DispenseDialog, ReceiveBatchDialog } from './components/OperationsDialogs.js';
-import { UsersDialog } from './components/UsersDialog.js';
+import { UsersTab } from './components/UsersTab.js';
 import { formatSimDate } from './engine/dates.js';
 import type { ShockPayload } from './engine/shocks.js';
 import type {
@@ -67,7 +67,8 @@ type ActiveTab =
   | 'expiry'
   | 'redistribution'
   | 'procurement'
-  | 'audit';
+  | 'audit'
+  | 'users';
 
 export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -82,7 +83,6 @@ export function App() {
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
   const dispenseDialogRef = useRef<HTMLDialogElement>(null);
   const receiveBatchDialogRef = useRef<HTMLDialogElement>(null);
-  const usersDialogRef = useRef<HTMLDialogElement>(null);
 
   const loadDashboard = useCallback(async () => {
     const res = await fetch('/api/dashboard');
@@ -488,6 +488,37 @@ export function App() {
             )}
           </button>
 
+          {user.role === 'DIRECTOR' && (
+            <button
+              type="button"
+              onClick={() => selectTab('users')}
+              aria-label="Users & Access"
+              aria-current={activeTab === 'users' ? 'page' : undefined}
+              title={sidebarCollapsed ? 'Users & Access' : undefined}
+              className={`group relative hidden w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors active:scale-[0.99] md:flex ${
+                sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
+              } ${
+                activeTab === 'users'
+                  ? 'border-[#7B2CBF]/25 bg-[#F5EEFC] text-[#7B2CBF]'
+                  : 'border-transparent text-[#57534E] hover:bg-[#F4F1EA] hover:text-[#1C1917]'
+              }`}
+            >
+              <Users
+                className={`h-4 w-4 shrink-0 ${activeTab === 'users' ? 'text-[#7B2CBF]' : 'text-[#8C5A2B]'}`}
+                aria-hidden="true"
+              />
+              <span className={sidebarCollapsed ? 'hidden' : ''}>Users &amp; Access</span>
+              {sidebarCollapsed && (
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#D4CBBC] bg-[#1C1917] px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 md:block"
+                >
+                  Users &amp; Access
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
@@ -638,17 +669,6 @@ export function App() {
                 <span className="hidden sm:inline">Receive</span>
               </button>
 
-              {user.role === 'DIRECTOR' && (
-                <button
-                  type="button"
-                  onClick={() => usersDialogRef.current?.showModal()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] transition-colors hover:border-[#7B2CBF] hover:text-[#7B2CBF] active:scale-[0.98]"
-                >
-                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Users</span>
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={() => importDialogRef.current?.showModal()}
@@ -720,6 +740,11 @@ export function App() {
                   onApprovePo={handleApprovePo}
                   onReceivePo={handleReceivePo}
                 />
+              ) : activeTab === 'users' && user.role === 'DIRECTOR' ? (
+                <UsersTab
+                  facilities={dashboard.dataset.facilities}
+                  currentUserId={user.id}
+                />
               ) : (
                 <AuditTab auditLog={dashboard.auditLog} />
               )}
@@ -784,13 +809,6 @@ export function App() {
             assignedFacilityId={user.facilityId}
             onSubmit={handleReceiveBatch}
           />
-          {user.role === 'DIRECTOR' && (
-            <UsersDialog
-              dialogRef={usersDialogRef}
-              facilities={dashboard.dataset.facilities}
-              currentUserId={user.id}
-            />
-          )}
           <dialog
             ref={shortcutsDialogRef}
             aria-labelledby="shortcuts-dialog-title"
