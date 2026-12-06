@@ -48,7 +48,7 @@ const envSchema = z
     LLM_STT_MODEL: z.string().min(1).default('whisper-large-v3-turbo'),
     LLM_STT_FALLBACK_MODEL: z.string().default('whisper-large-v3'),
     LLM_TTS_MODEL: z.string().min(1).default('canopylabs/orpheus-v1-english'),
-    LLM_TTS_VOICE: z.string().min(1).default('tara'),
+    LLM_TTS_VOICE: z.string().min(1).default('diana'),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
 
     // Phase 2: External ERP/POS integration & outbound critical alerts
