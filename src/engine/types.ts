@@ -39,6 +39,7 @@ export interface ConsumptionRecord {
   facilityId: string;
   medicineId: string;
   dailyHistory: number[];
+  lastDispenseDay?: number;
 }
 
 export interface TransportRoute {
@@ -55,6 +56,7 @@ export interface TransportRoute {
 export interface NetworkDataset {
   scenarioId: 'classic-3-facility' | 'regional-6-facility' | 'custom-import';
   currentSimDay: number;
+  anchorDateIso?: string;
   facilities: Facility[];
   medicines: Medicine[];
   batches: Batch[];
@@ -165,11 +167,17 @@ export type AuditAction =
   | 'TRANSFER_APPROVED'
   | 'TRANSFER_MODIFIED'
   | 'TRANSFER_REJECTED'
+  | 'TRANSFER_RECEIVED'
   | 'PO_APPROVED'
+  | 'PO_RECEIVED'
+  | 'STOCK_DISPENSED'
+  | 'BATCH_RECEIVED'
   | 'SIM_STEPPED'
   | 'SHOCK_INJECTED'
   | 'SCENARIO_CHANGED'
-  | 'DATASET_IMPORTED';
+  | 'DATASET_IMPORTED'
+  | 'INTEGRATION_SYNCED'
+  | 'USER_UPDATED';
 
 export interface AuditLogEntry {
   id: string;
