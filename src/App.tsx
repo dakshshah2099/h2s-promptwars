@@ -9,11 +9,14 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  PackagePlus,
   PackageSearch,
   PanelLeftClose,
   PanelLeftOpen,
+  Pill,
   RotateCcw,
   ShoppingCart,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
@@ -27,6 +30,9 @@ import { ProcurementTab } from './components/ProcurementTab.js';
 import { AuditTab } from './components/AuditTab.js';
 import { ShockDialog } from './components/ShockDialog.js';
 import { ImportExportDialog } from './components/ImportExportDialog.js';
+import { DispenseDialog, ReceiveBatchDialog } from './components/OperationsDialogs.js';
+import { UsersDialog } from './components/UsersDialog.js';
+import { formatSimDate } from './engine/dates.js';
 import type { ShockPayload } from './engine/shocks.js';
 import type {
   AuditLogEntry,
@@ -76,6 +82,9 @@ export function App() {
   const shockDialogRef = useRef<HTMLDialogElement>(null);
   const importDialogRef = useRef<HTMLDialogElement>(null);
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
+  const dispenseDialogRef = useRef<HTMLDialogElement>(null);
+  const receiveBatchDialogRef = useRef<HTMLDialogElement>(null);
+  const usersDialogRef = useRef<HTMLDialogElement>(null);
 
   const loadDashboard = useCallback(async () => {
     const res = await fetch('/api/dashboard');
@@ -213,6 +222,49 @@ export function App() {
     }
     setDashboard(body);
     return { ok: true };
+  }
+
+  async function postOperational(
+    url: string,
+    payload: unknown,
+  ): Promise<{ ok: boolean; error?: string }> {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const body = (await res.json()) as DashboardResponse & { error?: string };
+    if (!res.ok) {
+      return { ok: false, error: body.error ?? 'Operation failed' };
+    }
+    setDashboard(body);
+    return { ok: true };
+  }
+
+  async function handleDispense(payload: {
+    facilityId: string;
+    medicineId: string;
+    quantity: number;
+  }) {
+    return postOperational('/api/operations/dispense', payload);
+  }
+
+  async function handleReceiveBatch(payload: {
+    facilityId: string;
+    medicineId: string;
+    batchId: string;
+    quantity: number;
+    expiryDay: number;
+  }) {
+    return postOperational('/api/operations/receive-batch', payload);
+  }
+
+  async function handleReceiveTransfer(shipmentId: string, receivedQty?: number) {
+    return postOperational(`/api/transfers/${shipmentId}/receive`, { receivedQty });
+  }
+
+  async function handleReceivePo(poId: string, payload: { batchId: string; expiryDay: number }) {
+    return postOperational(`/api/procurement/${poId}/receive`, payload);
   }
 
   async function handleApprovePo(recId: string) {
@@ -529,7 +581,16 @@ export function App() {
               </h1>
 
               {dashboard &&
-                (user.role === 'DIRECTOR' ? (
+                ((health?.authMode ?? 'demo') === 'prod' ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                      Live Operations
+                    </span>
+                    <span className="font-mono-code text-xs font-semibold text-[#8C5A2B] tabular-nums">
+                      {formatSimDate(dashboard.currentSimDay, dashboard.dataset.anchorDateIso, 'prod')}
+                    </span>
+                  </div>
+                ) : user.role === 'DIRECTOR' ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <select
                       aria-label="Active scenario preset"
@@ -558,7 +619,7 @@ export function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium">
-              {user.role !== 'PHARMACIST' && (
+              {(health?.authMode ?? 'demo') === 'demo' && user.role !== 'PHARMACIST' && (
                 <div className="flex items-center gap-1 rounded-lg border border-[#E5DFD3] bg-[#F4F1EA] p-1">
                   {([1, 3, 7] as const).map((d) => (
                     <button
@@ -591,6 +652,35 @@ export function App() {
                     </>
                   )}
                 </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => dispenseDialogRef.current?.showModal()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] transition-colors hover:border-[#7B2CBF] hover:text-[#7B2CBF] active:scale-[0.98]"
+              >
+                <Pill className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Dispense</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => receiveBatchDialogRef.current?.showModal()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] transition-colors hover:border-[#7B2CBF] hover:text-[#7B2CBF] active:scale-[0.98]"
+              >
+                <PackagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Receive</span>
+              </button>
+
+              {user.role === 'DIRECTOR' && (
+                <button
+                  type="button"
+                  onClick={() => usersDialogRef.current?.showModal()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] transition-colors hover:border-[#7B2CBF] hover:text-[#7B2CBF] active:scale-[0.98]"
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Users</span>
+                </button>
               )}
 
               <button
@@ -641,14 +731,19 @@ export function App() {
                   proposals={dashboard.intelligence.proposals}
                   inTransit={dashboard.inTransit}
                   userRole={user.role}
+                  userFacilityId={user.facilityId}
                   onDecide={handleTransferDecide}
+                  onReceiveTransfer={handleReceiveTransfer}
                 />
               ) : activeTab === 'procurement' ? (
                 <ProcurementTab
                   recommendations={dashboard.intelligence.procurement}
                   scheduledOrders={dashboard.scheduledOrders}
                   userRole={user.role}
+                  userFacilityId={user.facilityId}
+                  currentSimDay={dashboard.currentSimDay}
                   onApprovePo={handleApprovePo}
+                  onReceivePo={handleReceivePo}
                 />
               ) : (
                 <AuditTab auditLog={dashboard.auditLog} />
@@ -699,6 +794,28 @@ export function App() {
             userRole={user.role}
             onImport={handleImport}
           />
+          <DispenseDialog
+            dialogRef={dispenseDialogRef}
+            facilities={dashboard.dataset.facilities}
+            medicines={dashboard.dataset.medicines}
+            assignedFacilityId={user.facilityId}
+            onSubmit={handleDispense}
+          />
+          <ReceiveBatchDialog
+            dialogRef={receiveBatchDialogRef}
+            facilities={dashboard.dataset.facilities}
+            medicines={dashboard.dataset.medicines}
+            currentSimDay={dashboard.currentSimDay}
+            assignedFacilityId={user.facilityId}
+            onSubmit={handleReceiveBatch}
+          />
+          {user.role === 'DIRECTOR' && (
+            <UsersDialog
+              dialogRef={usersDialogRef}
+              facilities={dashboard.dataset.facilities}
+              currentUserId={user.id}
+            />
+          )}
           <dialog
             ref={shortcutsDialogRef}
             aria-labelledby="shortcuts-dialog-title"

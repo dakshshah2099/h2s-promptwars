@@ -6,9 +6,14 @@ interface RedistributionTabProps {
   proposals: TransferProposal[];
   inTransit: InTransitShipment[];
   userRole: OperatorRole;
+  userFacilityId?: string;
   onDecide: (
     proposalId: string,
     payload: { action: 'APPROVE' | 'MODIFY' | 'REJECT'; quantity?: number; note?: string },
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onReceiveTransfer?: (
+    shipmentId: string,
+    receivedQty?: number,
   ) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -16,7 +21,9 @@ export function RedistributionTab({
   proposals,
   inTransit,
   userRole,
+  userFacilityId,
   onDecide,
+  onReceiveTransfer,
 }: RedistributionTabProps) {
   const canMutate = userRole === 'DIRECTOR' || userRole === 'OFFICER';
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -35,6 +42,33 @@ export function RedistributionTab({
   } | null>(null);
   const [memoBusy, setMemoBusy] = useState(false);
   const memoDialogRef = useRef<HTMLDialogElement>(null);
+
+  const [receiving, setReceiving] = useState<InTransitShipment | null>(null);
+  const [receiveQty, setReceiveQty] = useState<number>(1);
+  const [receiveError, setReceiveError] = useState<string | null>(null);
+  const receiveDialogRef = useRef<HTMLDialogElement>(null);
+
+  function openReceive(s: InTransitShipment) {
+    setReceiving(s);
+    setReceiveQty(s.quantity);
+    setReceiveError(null);
+    receiveDialogRef.current?.showModal();
+  }
+
+  async function submitReceive(e: React.FormEvent) {
+    e.preventDefault();
+    if (!receiving || !onReceiveTransfer) return;
+    setReceiveError(null);
+    setBusyId(receiving.id);
+    const res = await onReceiveTransfer(receiving.id, receiveQty);
+    setBusyId(null);
+    if (!res.ok) {
+      setReceiveError(res.error ?? 'Failed to confirm receipt');
+      return;
+    }
+    receiveDialogRef.current?.close();
+    setReceiving(null);
+  }
 
   async function openMemo(proposalId?: string) {
     setMemoBusy(true);
@@ -245,14 +279,27 @@ export function RedistributionTab({
                   </span>{' '}
                   <span className="font-mono-code text-[#57534E]">(Batch {s.batchId})</span>
                 </div>
-                <div className="text-[#57534E]">
-                  Dispatched Day {s.dispatchedDay} · Arrives{' '}
-                  <strong className="text-[#1C1917]">Day {s.arrivalDay}</strong>
-                  {s.delayedDays > 0 && (
-                    <span className="ml-2 font-mono-code text-[11px] font-semibold text-red-700">
-                      · +{s.delayedDays}d delayed
-                    </span>
-                  )}
+                <div className="flex flex-wrap items-center gap-3 text-[#57534E]">
+                  <span>
+                    Dispatched Day {s.dispatchedDay} · Arrives{' '}
+                    <strong className="text-[#1C1917]">Day {s.arrivalDay}</strong>
+                    {s.delayedDays > 0 && (
+                      <span className="ml-2 font-mono-code text-[11px] font-semibold text-red-700">
+                        · +{s.delayedDays}d delayed
+                      </span>
+                    )}
+                  </span>
+                  {onReceiveTransfer &&
+                    (userRole !== 'PHARMACIST' || !userFacilityId || userFacilityId === s.toFacilityId) && (
+                      <button
+                        type="button"
+                        onClick={() => openReceive(s)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Confirm Receipt
+                      </button>
+                    )}
                 </div>
               </div>
             ))}
@@ -325,6 +372,75 @@ export function RedistributionTab({
                 className="rounded-lg bg-[#7B2CBF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6B21A8] disabled:opacity-50"
               >
                 Confirm &amp; Dispatch
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
+
+      <dialog
+        ref={receiveDialogRef}
+        aria-labelledby="receive-transfer-title"
+        className="m-auto w-full max-w-md rounded-2xl border border-[#D4CBBC] bg-white p-6 text-[#1C1917]"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <h1 id="receive-transfer-title" className="text-base font-bold text-[#1C1917]">
+            Confirm Physical Delivery
+          </h1>
+          <form method="dialog">
+            <button
+              type="submit"
+              aria-label="Close delivery confirmation"
+              className="rounded-lg border border-[#D4CBBC] p-1.5 text-[#57534E] hover:bg-[#F4F1EA]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </form>
+        </div>
+
+        {receiving && (
+          <form onSubmit={submitReceive} className="mt-4 space-y-4">
+            <p className="text-xs text-[#57534E]">
+              {receiving.fromFacilityName} → <strong>{receiving.toFacilityName}</strong> ·{' '}
+              {receiving.medicineName} (Batch <span className="font-mono-code">{receiving.batchId}</span>,{' '}
+              dispatched {receiving.quantity}u)
+            </p>
+            <div>
+              <label htmlFor="receive-transfer-qty" className="block text-xs font-medium text-[#57534E]">
+                Quantity Received Intact (any remainder logged as transit loss)
+              </label>
+              <input
+                id="receive-transfer-qty"
+                type="number"
+                min={1}
+                max={receiving.quantity}
+                required
+                value={receiveQty}
+                onChange={(e) => setReceiveQty(Number(e.target.value))}
+                className="mt-1.5 w-full rounded-lg border border-[#D4CBBC] px-3 py-2 text-sm tabular-nums"
+              />
+            </div>
+
+            {receiveError && (
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                {receiveError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => receiveDialogRef.current?.close()}
+                className="rounded-lg border border-[#D4CBBC] bg-white px-3 py-1.5 text-xs font-semibold text-[#57534E] hover:bg-[#F4F1EA]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === receiving.id}
+                className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                Confirm Delivery
               </button>
             </div>
           </form>
