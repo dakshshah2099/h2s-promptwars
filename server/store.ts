@@ -38,7 +38,7 @@ function readStateFromDb(db: DatabaseSyncType): StoreState | null {
   if (!row) return null;
 
   const users = db
-    .prepare('SELECT id, email, name, role, password_hash FROM users')
+    .prepare('SELECT id, email, name, role, password_hash, facility_id FROM users')
     .all()
     .map((u) => ({
       id: String(u.id),
@@ -46,6 +46,7 @@ function readStateFromDb(db: DatabaseSyncType): StoreState | null {
       name: String(u.name),
       role: String(u.role) as OperatorRole,
       passwordHash: String(u.password_hash),
+      ...(u.facility_id ? { facilityId: String(u.facility_id) } : {}),
     }));
 
   const auditLog = db
@@ -105,10 +106,10 @@ function writeStateToDb(db: DatabaseSyncType, state: StoreState): void {
 
     db.exec('DELETE FROM users');
     const insertUser = db.prepare(
-      'INSERT INTO users (id, email, name, role, password_hash) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO users (id, email, name, role, password_hash, facility_id) VALUES (?, ?, ?, ?, ?, ?)',
     );
     for (const u of state.users) {
-      insertUser.run(u.id, u.email, u.name, u.role, u.passwordHash);
+      insertUser.run(u.id, u.email, u.name, u.role, u.passwordHash, u.facilityId ?? null);
     }
 
     db.exec('DELETE FROM audit_log');
@@ -167,6 +168,11 @@ export function initStore(env: AppEnv): SyncStore {
     db.exec('BEGIN');
     try {
       db.exec(SCHEMA_DDL);
+      try {
+        db.exec('ALTER TABLE users ADD COLUMN facility_id TEXT;');
+      } catch {
+        // Column already exists on fresh or migrated tables
+      }
       db.prepare('INSERT OR REPLACE INTO _migrations (version, applied_at) VALUES (?, ?)').run(
         CURRENT_SCHEMA_VERSION,
         new Date().toISOString(),

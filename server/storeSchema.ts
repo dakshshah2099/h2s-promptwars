@@ -9,7 +9,7 @@ import type {
   ScheduledPurchaseOrder,
 } from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 export interface StoreState {
   schemaVersion: number;
@@ -55,7 +55,8 @@ export const SCHEMA_STATEMENTS = [
   email TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   role TEXT NOT NULL,
-  password_hash TEXT NOT NULL
+  password_hash TEXT NOT NULL,
+  facility_id TEXT
 )`,
   `CREATE TABLE IF NOT EXISTS audit_log (
   id TEXT PRIMARY KEY,
@@ -73,10 +74,14 @@ export const SCHEMA_STATEMENTS = [
 export const SCHEMA_DDL = SCHEMA_STATEMENTS.map((s) => `${s};`).join('\n\n');
 
 export function createInitialSeedState(env: AppEnv): StoreState {
-  const dataset =
+  const baseDataset =
     env.DEFAULT_SCENARIO === 'regional-6-facility'
       ? createRegionalPreset()
       : createClassicPreset();
+  const dataset = {
+    ...baseDataset,
+    anchorDateIso: baseDataset.anchorDateIso ?? new Date().toISOString().slice(0, 10),
+  };
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     scenarioId: env.DEFAULT_SCENARIO,

@@ -12,6 +12,7 @@ export interface StoredUser {
   name: string;
   role: OperatorRole;
   passwordHash: string;
+  facilityId?: string;
 }
 
 export interface SessionUser {
@@ -19,6 +20,7 @@ export interface SessionUser {
   email: string;
   name: string;
   role: OperatorRole;
+  facilityId?: string;
 }
 
 export function hashPassword(password: string): string {

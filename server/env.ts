@@ -50,6 +50,14 @@ const envSchema = z
     LLM_TTS_MODEL: z.string().min(1).default('canopylabs/orpheus-v1-english'),
     LLM_TTS_VOICE: z.string().min(1).default('tara'),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
+
+    // Phase 2: External ERP/POS integration & outbound critical alerts
+    INTEGRATION_API_KEY: z.string().default(''),
+    ALERT_WEBHOOK_URL: z
+      .string()
+      .optional()
+      .transform((v) => (v && v.trim().length > 0 ? v.trim() : undefined))
+      .pipe(z.string().url().optional()),
   })
   .superRefine((data, ctx) => {
     if (data.AUTH_MODE !== 'prod') return;

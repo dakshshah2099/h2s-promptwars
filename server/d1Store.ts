@@ -41,7 +41,7 @@ async function readStateFromD1(db: D1Database): Promise<StoreState | null> {
   if (!row) return null;
 
   const usersResult = await db
-    .prepare('SELECT id, email, name, role, password_hash FROM users')
+    .prepare('SELECT id, email, name, role, password_hash, facility_id FROM users')
     .all<Record<string, unknown>>();
   const users: StoredUser[] = usersResult.results.map((u) => ({
     id: String(u.id),
@@ -49,6 +49,7 @@ async function readStateFromD1(db: D1Database): Promise<StoreState | null> {
     name: String(u.name),
     role: String(u.role) as OperatorRole,
     passwordHash: String(u.password_hash),
+    ...(u.facility_id ? { facilityId: String(u.facility_id) } : {}),
   }));
 
   const auditResult = await db
@@ -102,8 +103,8 @@ async function writeStateToD1(db: D1Database, state: StoreState): Promise<void> 
     db.prepare('DELETE FROM users'),
     ...state.users.map((u) =>
       db
-        .prepare('INSERT INTO users (id, email, name, role, password_hash) VALUES (?, ?, ?, ?, ?)')
-        .bind(u.id, u.email, u.name, u.role, u.passwordHash),
+        .prepare('INSERT INTO users (id, email, name, role, password_hash, facility_id) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(u.id, u.email, u.name, u.role, u.passwordHash, u.facilityId ?? null),
     ),
     db.prepare('DELETE FROM audit_log'),
     ...state.auditLog.map((entry, idx) =>
@@ -153,6 +154,11 @@ export function createD1Store(db: D1Database, env: AppEnv): Store {
             .prepare('INSERT OR REPLACE INTO _migrations (version, applied_at) VALUES (?, ?)')
             .bind(CURRENT_SCHEMA_VERSION, new Date().toISOString()),
         ]);
+        try {
+          await db.prepare('ALTER TABLE users ADD COLUMN facility_id TEXT').run();
+        } catch {
+          // Column already exists
+        }
       }
 
       const existing = await readStateFromD1(db);
