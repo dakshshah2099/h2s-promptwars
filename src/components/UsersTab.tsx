@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Trash2, UserPlus, Users } from 'lucide-react';
+import { Check, Clock, Trash2, UserPlus, Users, X } from 'lucide-react';
 import type { Facility, OperatorRole } from '../engine/types.js';
 import { Pagination, usePagination } from './Pagination.js';
 
@@ -9,14 +9,16 @@ interface ManagedUser {
   name: string;
   role: OperatorRole;
   facilityId: string | null;
+  status: 'ACTIVE' | 'PENDING';
 }
 
 interface UsersTabProps {
   facilities: Facility[];
   currentUserId: string;
+  userRole: OperatorRole;
 }
 
-export function UsersTab({ facilities, currentUserId }: UsersTabProps) {
+export function UsersTab({ facilities, currentUserId, userRole }: UsersTabProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -26,7 +28,9 @@ export function UsersTab({ facilities, currentUserId }: UsersTabProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pagination = usePagination(users, 10);
+  const pendingUsers = users.filter((u) => u.status === 'PENDING');
+  const activeUsers = users.filter((u) => u.status !== 'PENDING');
+  const pagination = usePagination(activeUsers, 10);
 
   useEffect(() => {
     let active = true;
@@ -86,6 +90,33 @@ export function UsersTab({ facilities, currentUserId }: UsersTabProps) {
     setUsers((prev) => prev.filter((u) => u.id !== id));
   }
 
+  async function handleApprove(u: ManagedUser) {
+    setError(null);
+    const res = await fetch(`/api/users/${u.id}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: u.role }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(body.error ?? 'Failed to approve user');
+      return;
+    }
+    const data = (await res.json()) as { users: ManagedUser[] };
+    setUsers(data.users);
+  }
+
+  async function handleReject(id: string) {
+    setError(null);
+    const res = await fetch(`/api/users/${id}/reject`, { method: 'POST' });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(body.error ?? 'Failed to reject user');
+      return;
+    }
+    setUsers((prev) => prev.filter((u) => u.id !== id));
+  }
+
   return (
     <div className="space-y-6">
       <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
@@ -95,11 +126,55 @@ export function UsersTab({ facilities, currentUserId }: UsersTabProps) {
             Operator &amp; Facility Access ({users.length})
           </h2>
           <span className="font-mono-code text-[11px] font-semibold text-[#7B2CBF]">
-            DIRECTOR ONLY
+            DIRECTOR / OFFICER
           </span>
         </div>
 
-        <form
+        {pendingUsers.length > 0 && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              Pending Verification ({pendingUsers.length})
+            </h3>
+            <div className="mt-2.5 space-y-2">
+              {pendingUsers.map((u) => (
+                <div
+                  key={u.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3.5 py-2 text-xs"
+                >
+                  <div>
+                    <span className="font-semibold text-[#1C1917]">{u.name}</span>{' '}
+                    <span className="font-mono-code text-[#57534E]">({u.email})</span>
+                    <span className="ml-2 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-mono-code text-[10px] font-semibold text-amber-800">
+                      PENDING · {u.role}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleApprove(u)}
+                      className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+                    >
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleReject(u.id)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#D4CBBC] bg-white px-2.5 py-1 text-xs font-semibold text-[#57534E] hover:border-red-300 hover:text-red-700"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {userRole === 'DIRECTOR' && (
+          <form
           onSubmit={handleSave}
           className="mt-4 grid gap-3 rounded-xl border border-[#E5DFD3] bg-[#FBFBF9] p-4 text-xs sm:grid-cols-2"
         >
@@ -185,6 +260,7 @@ export function UsersTab({ facilities, currentUserId }: UsersTabProps) {
             </button>
           </div>
         </form>
+        )}
 
         {loading ? (
           <p className="mt-4 text-xs text-[#57534E]">Loading operators…</p>
@@ -226,7 +302,7 @@ export function UsersTab({ facilities, currentUserId }: UsersTabProps) {
                           : 'All Facilities'}
                       </td>
                       <td className="px-3.5 py-2.5 text-right">
-                        {u.id !== currentUserId ? (
+                        {userRole === 'DIRECTOR' && u.id !== currentUserId ? (
                           <button
                             type="button"
                             aria-label={`Remove ${u.email}`}

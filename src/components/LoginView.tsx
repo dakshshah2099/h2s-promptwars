@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, Mail, Shield, UserCheck } from 'lucide-react';
 import { BrandLogo } from './BrandLogo.js';
 import type { OperatorRole } from '../engine/types.js';
@@ -52,7 +52,21 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('authError') === 'pending_approval') {
+      setPendingNotice(
+        'Your account registration has been submitted and is awaiting approval by a Director or Officer.',
+      );
+      params.delete('authError');
+      const next = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${next ? `?${next}` : ''}`);
+    }
+  }, []);
 
   async function handlePasswordLogin(e: FormEvent) {
     e.preventDefault();
@@ -64,9 +78,13 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
-      const data = (await res.json()) as { user?: AuthUser; error?: string };
+      const data = (await res.json()) as { user?: AuthUser; error?: string; status?: string };
       if (!res.ok || !data.user) {
-        setError(data.error ?? 'Sign-in failed');
+        if (data.status === 'PENDING_APPROVAL') {
+          setPendingNotice(data.error ?? 'Account awaiting Director or Officer approval.');
+        } else {
+          setError(data.error ?? 'Sign-in failed');
+        }
         return;
       }
       onAuthenticated(data.user);
@@ -132,9 +150,13 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, code: otpCode }),
       });
-      const data = (await res.json()) as { user?: AuthUser; error?: string };
+      const data = (await res.json()) as { user?: AuthUser; error?: string; status?: string };
       if (!res.ok || !data.user) {
-        setError(data.error ?? 'Verification failed');
+        if (data.status === 'PENDING_APPROVAL') {
+          setPendingNotice(data.error ?? 'Account awaiting Director or Officer approval.');
+        } else {
+          setError(data.error ?? 'Verification failed');
+        }
         return;
       }
       onAuthenticated(data.user);
@@ -165,6 +187,15 @@ export function LoginView({ authMode, onAuthenticated }: LoginViewProps) {
             AUTH: {authMode.toUpperCase()}
           </span>
         </div>
+
+        {pendingNotice && (
+          <div
+            role="status"
+            className="mt-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            {pendingNotice}
+          </div>
+        )}
 
         {error && (
           <div

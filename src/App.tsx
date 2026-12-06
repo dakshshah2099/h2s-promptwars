@@ -488,7 +488,7 @@ export function App() {
             )}
           </button>
 
-          {user.role === 'DIRECTOR' && (
+          {(user.role === 'DIRECTOR' || user.role === 'OFFICER') && (
             <button
               type="button"
               onClick={() => selectTab('users')}
@@ -740,10 +740,11 @@ export function App() {
                   onApprovePo={handleApprovePo}
                   onReceivePo={handleReceivePo}
                 />
-              ) : activeTab === 'users' && user.role === 'DIRECTOR' ? (
+              ) : activeTab === 'users' && (user.role === 'DIRECTOR' || user.role === 'OFFICER') ? (
                 <UsersTab
                   facilities={dashboard.dataset.facilities}
                   currentUserId={user.id}
+                  userRole={user.role}
                 />
               ) : (
                 <AuditTab auditLog={dashboard.auditLog} />
