@@ -47,6 +47,7 @@ export function useVoiceAgent({ aiConfigured, onTranscript }: UseVoiceAgentOptio
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cloudTtsDisabledRef = useRef(false);
   const chunksRef = useRef<Blob[]>([]);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -83,13 +84,16 @@ export function useVoiceAgent({ aiConfigured, onTranscript }: UseVoiceAgentOptio
       stopSpeaking();
       setVoiceState('speaking');
 
-      if (aiConfigured) {
+      if (aiConfigured && !cloudTtsDisabledRef.current) {
         try {
           const res = await fetch('/api/ai/speak', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ text: clean }),
           });
+          if (res.status === 502 || res.status === 503) {
+            cloudTtsDisabledRef.current = true;
+          }
           if (res.ok) {
             const blob = await res.blob();
             const url = URL.createObjectURL(blob);

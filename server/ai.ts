@@ -625,7 +625,15 @@ export class AiRouterService {
         signal: controller.signal,
       });
       if (!res.ok) {
-        throw new Error(`TTS HTTP ${res.status}`);
+        const errBody = await res.text().catch(() => '');
+        let detail = '';
+        try {
+          const parsedErr = JSON.parse(errBody) as { error?: { message?: string } };
+          detail = parsedErr.error?.message ? `: ${parsedErr.error.message}` : '';
+        } catch {
+          // ignore non-JSON upstream error
+        }
+        throw new Error(`TTS HTTP ${res.status}${detail}`);
       }
       const audioBuffer = await res.arrayBuffer();
       const contentType = res.headers.get('content-type') ?? 'audio/wav';
