@@ -42,16 +42,16 @@ const batchSchema = z.object({
 const datasetSchema = z.object({
   scenarioId: z.enum(['classic-3-facility', 'regional-6-facility', 'custom-import']).optional(),
   currentSimDay: z.number().int().nonnegative().default(0),
-  facilities: z.array(facilitySchema).min(1),
-  medicines: z.array(medicineSchema).min(1),
-  batches: z.array(batchSchema),
+  facilities: z.array(facilitySchema).min(1).max(500),
+  medicines: z.array(medicineSchema).min(1).max(500),
+  batches: z.array(batchSchema).max(5000),
   consumption: z.array(
     z.object({
       facilityId: z.string().min(1),
       medicineId: z.string().min(1),
-      dailyHistory: z.array(z.number().nonnegative()).min(1),
+      dailyHistory: z.array(z.number().nonnegative()).min(1).max(365),
     }),
-  ),
+  ).max(5000),
   routes: z.array(
     z.object({
       fromFacilityId: z.string().min(1),
@@ -63,7 +63,7 @@ const datasetSchema = z.object({
       costPerUnit: z.number().nonnegative(),
       disrupted: z.boolean().optional(),
     }),
-  ),
+  ).max(10_000),
 });
 
 const csvRowSchema = z.object({
@@ -306,13 +306,14 @@ export function parseAndApplyImport(
 export function exportDatasetCsv(dataset: NetworkDataset): string {
   const facMap = new Map(dataset.facilities.map((f) => [f.id, f]));
   const medMap = new Map(dataset.medicines.map((m) => [m.id, m]));
+  const consMap = new Map(
+    dataset.consumption.map((c) => [`${c.facilityId}::${c.medicineId}`, c]),
+  );
 
   const rows = dataset.batches.map((b) => {
     const fac = facMap.get(b.facilityId);
     const med = medMap.get(b.medicineId);
-    const cons = dataset.consumption.find(
-      (c) => c.facilityId === b.facilityId && c.medicineId === b.medicineId,
-    );
+    const cons = consMap.get(`${b.facilityId}::${b.medicineId}`);
     return {
       facilityId: b.facilityId,
       facilityName: fac?.name ?? b.facilityId,
@@ -330,7 +331,7 @@ export function exportDatasetCsv(dataset: NetworkDataset): string {
     };
   });
 
-  return Papa.unparse(rows);
+  return Papa.unparse(rows, { escapeFormulae: true });
 }
 
 export const SAMPLE_CSV_TEMPLATE = `facilityId,facilityName,facilityType,medicineId,medicineName,criticality,requiresColdChain,unitCost,supplierLeadTimeDays,batchId,quantity,expiryDaysRemaining,dailyDemandOrHistory

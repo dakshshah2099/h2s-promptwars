@@ -4,6 +4,7 @@ import tls from 'node:tls';
 import type { OperatorRole } from '../src/engine/types.js';
 import type { AppEnv } from './env.js';
 import type { SessionUser } from './auth.js';
+import type { OtpRecord, Store } from './storeSchema.js';
 
 export type SendOtpMail = (to: string, code: string, ttlSeconds: number) => Promise<void>;
 
@@ -143,19 +144,24 @@ export async function sendGoogleSmtpMail(opts: DirectSmtpOptions): Promise<void>
     await smtp.sendCommand(Buffer.from(opts.user, 'utf-8').toString('base64'), 334);
     await smtp.sendCommand(Buffer.from(opts.pass, 'utf-8').toString('base64'), 235);
 
-    const envelopeFrom = /<([^>]+)>/.exec(opts.from)?.[1] ?? opts.from;
+    const sanitizeHeader = (value: string) => value.replace(/[\r\n]+/g, ' ').trim();
+    const safeFrom = sanitizeHeader(opts.from);
+    const safeTo = sanitizeHeader(opts.to);
+    const safeSubject = sanitizeHeader(opts.subject);
+    const envelopeFrom = sanitizeHeader(/<([^>]+)>/.exec(safeFrom)?.[1] ?? safeFrom);
     await smtp.sendCommand(`MAIL FROM:<${envelopeFrom}>`, 250);
-    await smtp.sendCommand(`RCPT TO:<${opts.to}>`, 250);
+    await smtp.sendCommand(`RCPT TO:<${safeTo}>`, 250);
     await smtp.sendCommand('DATA', 354);
 
+    const safeBody = opts.body.replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
     const message = [
-      `From: ${opts.from}`,
-      `To: ${opts.to}`,
-      `Subject: ${opts.subject}`,
+      `From: ${safeFrom}`,
+      `To: ${safeTo}`,
+      `Subject: ${safeSubject}`,
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=UTF-8',
       '',
-      opts.body,
+      safeBody,
       '.',
     ].join('\r\n');
 
@@ -186,19 +192,15 @@ export function createDefaultMailer(env: AppEnv): SendOtpMail {
   };
 }
 
-interface OtpRecord {
-  codeHash: string;
-  expiresAt: number;
-  attempts: number;
-}
-
 export class OtpManager {
-  private records = new Map<string, OtpRecord>();
+  private memoryRecords = new Map<string, OtpRecord>();
   private readonly maxAttempts = 5;
+  private readonly resendCooldownMs = 60_000;
 
   constructor(
     private readonly env: AppEnv,
     private readonly sendMail: SendOtpMail,
+    private readonly store?: Store,
   ) {}
 
   private hashCode(email: string, code: string): string {
@@ -208,44 +210,78 @@ export class OtpManager {
       .digest('hex');
   }
 
-  async requestOtp(email: string, nowMs = Date.now()): Promise<void> {
+  private async getRecord(norm: string): Promise<OtpRecord | undefined> {
+    if (!this.store) return this.memoryRecords.get(norm);
+    const state = await this.store.getState();
+    return state.otpTokens?.[norm];
+  }
+
+  private async setRecord(norm: string, rec: OtpRecord | null): Promise<void> {
+    if (!this.store) {
+      if (rec) this.memoryRecords.set(norm, rec);
+      else this.memoryRecords.delete(norm);
+      return;
+    }
+    const update = (state: Awaited<ReturnType<Store['getState']>>) => {
+      const nextTokens = { ...(state.otpTokens ?? {}) };
+      if (rec) nextTokens[norm] = rec;
+      else delete nextTokens[norm];
+      return { ...state, otpTokens: nextTokens };
+    };
+    if (this.store.mutateState) {
+      await this.store.mutateState((curr) => ({ next: update(curr), result: undefined }));
+    } else {
+      await this.store.setState(update(await this.store.getState()));
+    }
+  }
+
+  async requestOtp(
+    email: string,
+    nowMs = Date.now(),
+  ): Promise<{ ok: true } | { ok: false; error: string; status: 429 }> {
     const norm = email.trim().toLowerCase();
+    const existing = await this.getRecord(norm);
+    if (existing?.lastSentAt && nowMs - existing.lastSentAt < this.resendCooldownMs) {
+      return { ok: false, error: 'Please wait before requesting another verification code', status: 429 };
+    }
     const code = String(crypto.randomInt(100_000, 999_999));
-    this.records.set(norm, {
+    await this.setRecord(norm, {
       codeHash: this.hashCode(norm, code),
       expiresAt: nowMs + this.env.OTP_TTL_SECONDS * 1000,
       attempts: 0,
+      lastSentAt: nowMs,
     });
     await this.sendMail(norm, code, this.env.OTP_TTL_SECONDS);
+    return { ok: true };
   }
 
-  verifyOtp(
+  async verifyOtp(
     email: string,
     code: string,
     nowMs = Date.now(),
-  ): { ok: true; user: SessionUser } | { ok: false; error: string; status: 400 | 401 | 429 } {
+  ): Promise<{ ok: true; user: SessionUser } | { ok: false; error: string; status: 400 | 401 | 429 }> {
     const norm = email.trim().toLowerCase();
-    const rec = this.records.get(norm);
+    const rec = await this.getRecord(norm);
     if (!rec) {
       return { ok: false, error: 'No active verification code for this email', status: 401 };
     }
     if (nowMs > rec.expiresAt) {
-      this.records.delete(norm);
+      await this.setRecord(norm, null);
       return { ok: false, error: 'Verification code expired', status: 401 };
     }
     if (rec.attempts >= this.maxAttempts) {
-      this.records.delete(norm);
+      await this.setRecord(norm, null);
       return { ok: false, error: 'Too many failed verification attempts', status: 429 };
     }
 
     const expected = Buffer.from(rec.codeHash, 'hex');
     const actual = Buffer.from(this.hashCode(norm, code.trim()), 'hex');
     if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
-      rec.attempts += 1;
+      await this.setRecord(norm, { ...rec, attempts: rec.attempts + 1 });
       return { ok: false, error: 'Invalid verification code', status: 401 };
     }
 
-    this.records.delete(norm);
+    await this.setRecord(norm, null);
     const role = resolveProdRole(norm, this.env);
     return {
       ok: true,
@@ -302,8 +338,8 @@ export async function exchangeGoogleCode(
     throw new Error(`Google userinfo fetch failed (${profileRes.status})`);
   }
   const profile = (await profileRes.json()) as { email?: string; name?: string; verified_email?: boolean };
-  if (!profile.email) {
-    throw new Error('Google profile missing email');
+  if (!profile.email || profile.verified_email !== true) {
+    throw new Error('Google profile missing verified email');
   }
 
   return {
