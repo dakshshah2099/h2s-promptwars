@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import type { D1Database, D1PreparedStatement } from '../server/d1Store.js';
+import { CURRENT_SCHEMA_VERSION } from '../server/storeSchema.js';
 import worker from '../server/worker.js';
 
 const require = createRequire(import.meta.url);
@@ -56,7 +57,7 @@ describe('Cloudflare Worker + D1 adapter', () => {
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; schemaVersion: number };
     expect(health.status).toBe('ok');
-    expect(health.schemaVersion).toBe(7);
+    expect(health.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 
     const loginRes = await worker.fetch(
       new Request('https://medpulse.example/api/auth/demo-login', {
@@ -81,6 +82,6 @@ describe('Cloudflare Worker + D1 adapter', () => {
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; schemaVersion: number };
     expect(health.status).toBe('ok');
-    expect(health.schemaVersion).toBe(7);
+    expect(health.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
   });
 });

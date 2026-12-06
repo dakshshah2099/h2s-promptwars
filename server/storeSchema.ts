@@ -9,10 +9,18 @@ import type {
   ScheduledPurchaseOrder,
 } from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
+
+export interface OtpRecord {
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+  lastSentAt?: number;
+}
 
 export interface StoreState {
   schemaVersion: number;
+  version?: number;
   scenarioId: 'classic-3-facility' | 'regional-6-facility';
   currentSimDay: number;
   seeded: boolean;
@@ -22,11 +30,15 @@ export interface StoreState {
   rejectedPairs: string[];
   scheduledOrders: ScheduledPurchaseOrder[];
   auditLog: AuditLogEntry[];
+  otpTokens?: Record<string, OtpRecord>;
 }
 
 export interface Store {
   getState: () => StoreState | Promise<StoreState>;
   setState: (next: StoreState) => void | Promise<void>;
+  mutateState?: <T>(
+    fn: (current: StoreState) => { next: StoreState; result: T } | Promise<{ next: StoreState; result: T }>,
+  ) => Promise<T>;
   close?: () => void;
 }
 
@@ -42,13 +54,15 @@ export const SCHEMA_STATEMENTS = [
 )`,
   `CREATE TABLE IF NOT EXISTS app_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
+  version INTEGER NOT NULL DEFAULT 1,
   scenario_id TEXT NOT NULL,
   current_sim_day INTEGER NOT NULL,
   seeded INTEGER NOT NULL,
   dataset_json TEXT NOT NULL,
   in_transit_json TEXT NOT NULL,
   rejected_pairs_json TEXT NOT NULL,
-  scheduled_orders_json TEXT NOT NULL
+  scheduled_orders_json TEXT NOT NULL,
+  otp_tokens_json TEXT NOT NULL DEFAULT '{}'
 )`,
   `CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -85,6 +99,7 @@ export function createInitialSeedState(env: AppEnv): StoreState {
   };
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
+    version: 1,
     scenarioId: env.DEFAULT_SCENARIO,
     currentSimDay: 0,
     seeded: true,
@@ -94,5 +109,6 @@ export function createInitialSeedState(env: AppEnv): StoreState {
     rejectedPairs: [],
     scheduledOrders: [],
     auditLog: [],
+    otpTokens: {},
   };
 }

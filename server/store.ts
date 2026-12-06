@@ -52,7 +52,7 @@ function readStateFromDb(db: DatabaseSyncType): StoreState | null {
     }));
 
   const auditLog = db
-    .prepare('SELECT * FROM audit_log ORDER BY seq ASC')
+    .prepare('SELECT * FROM audit_log ORDER BY seq DESC LIMIT 250')
     .all()
     .map((a) => ({
       id: String(a.id),
@@ -67,6 +67,7 @@ function readStateFromDb(db: DatabaseSyncType): StoreState | null {
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
+    version: typeof row.version === 'number' ? row.version : 1,
     scenarioId:
       row.scenario_id === 'regional-6-facility' ? 'regional-6-facility' : 'classic-3-facility',
     currentSimDay: Number(row.current_sim_day),
@@ -77,26 +78,36 @@ function readStateFromDb(db: DatabaseSyncType): StoreState | null {
     rejectedPairs: JSON.parse(String(row.rejected_pairs_json)) as string[],
     scheduledOrders: JSON.parse(String(row.scheduled_orders_json)) as ScheduledPurchaseOrder[],
     auditLog,
+    otpTokens: row.otp_tokens_json
+      ? (JSON.parse(String(row.otp_tokens_json)) as StoreState['otpTokens'])
+      : {},
   };
 }
 
-function writeStateToDb(db: DatabaseSyncType, state: StoreState): void {
-  db.exec('BEGIN');
+function writeStateToDb(
+  db: DatabaseSyncType,
+  state: StoreState,
+  prevState: StoreState | null,
+): void {
+  db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(
       `INSERT INTO app_state (
-        id, scenario_id, current_sim_day, seeded,
-        dataset_json, in_transit_json, rejected_pairs_json, scheduled_orders_json
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+        id, version, scenario_id, current_sim_day, seeded,
+        dataset_json, in_transit_json, rejected_pairs_json, scheduled_orders_json, otp_tokens_json
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        version = excluded.version,
         scenario_id = excluded.scenario_id,
         current_sim_day = excluded.current_sim_day,
         seeded = excluded.seeded,
         dataset_json = excluded.dataset_json,
         in_transit_json = excluded.in_transit_json,
         rejected_pairs_json = excluded.rejected_pairs_json,
-        scheduled_orders_json = excluded.scheduled_orders_json`,
+        scheduled_orders_json = excluded.scheduled_orders_json,
+        otp_tokens_json = excluded.otp_tokens_json`,
     ).run(
+      (state.version ?? prevState?.version ?? 0) + 1,
       state.scenarioId,
       state.currentSimDay,
       state.seeded ? 1 : 0,
@@ -104,41 +115,62 @@ function writeStateToDb(db: DatabaseSyncType, state: StoreState): void {
       JSON.stringify(state.inTransit),
       JSON.stringify(state.rejectedPairs),
       JSON.stringify(state.scheduledOrders),
+      JSON.stringify(state.otpTokens ?? {}),
     );
 
-    db.exec('DELETE FROM users');
-    const insertUser = db.prepare(
-      'INSERT INTO users (id, email, name, role, password_hash, facility_id, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    );
-    for (const u of state.users) {
-      insertUser.run(
-        u.id,
-        u.email,
-        u.name,
-        u.role,
-        u.passwordHash,
-        u.facilityId ?? null,
-        u.status ?? 'ACTIVE',
+    if (!prevState || state.users !== prevState.users) {
+      db.exec('DELETE FROM users');
+      const insertUser = db.prepare(
+        'INSERT INTO users (id, email, name, role, password_hash, facility_id, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
       );
+      for (const u of state.users) {
+        insertUser.run(
+          u.id,
+          u.email,
+          u.name,
+          u.role,
+          u.passwordHash,
+          u.facilityId ?? null,
+          u.status ?? 'ACTIVE',
+        );
+      }
     }
 
-    db.exec('DELETE FROM audit_log');
-    const insertAudit = db.prepare(
-      'INSERT INTO audit_log (id, seq, sim_day, timestamp_iso, actor_name, actor_role, action, target_id, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    );
-    state.auditLog.forEach((entry, idx) => {
-      insertAudit.run(
-        entry.id,
-        idx,
-        entry.simDay,
-        entry.timestampIso,
-        entry.actorName,
-        entry.actorRole,
-        entry.action,
-        entry.targetId,
-        entry.summary,
-      );
-    });
+    if (!prevState || state.auditLog !== prevState.auditLog) {
+      if (state.auditLog.length === 0) {
+        db.exec('DELETE FROM audit_log');
+      } else {
+        const prevTopId = prevState?.auditLog[0]?.id;
+        const newEntries: AuditLogEntry[] = [];
+        for (const entry of state.auditLog) {
+          if (entry.id === prevTopId) break;
+          newEntries.push(entry);
+        }
+        if (newEntries.length > 0) {
+          const maxRow = db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM audit_log').get();
+          let seq = typeof maxRow?.m === 'number' ? maxRow.m : 0;
+          const insertAudit = db.prepare(
+            'INSERT OR IGNORE INTO audit_log (id, seq, sim_day, timestamp_iso, actor_name, actor_role, action, target_id, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          );
+          for (let i = newEntries.length - 1; i >= 0; i -= 1) {
+            const entry = newEntries[i];
+            if (!entry) continue;
+            seq += 1;
+            insertAudit.run(
+              entry.id,
+              seq,
+              entry.simDay,
+              entry.timestampIso,
+              entry.actorName,
+              entry.actorRole,
+              entry.action,
+              entry.targetId,
+              entry.summary,
+            );
+          }
+        }
+      }
+    }
 
     db.exec('COMMIT');
   } catch (err) {
@@ -188,6 +220,16 @@ export function initStore(env: AppEnv): SyncStore {
       } catch {
         // Column already exists on fresh or migrated tables
       }
+      try {
+        db.exec('ALTER TABLE app_state ADD COLUMN version INTEGER NOT NULL DEFAULT 1;');
+      } catch {
+        // Column already exists on fresh or migrated tables
+      }
+      try {
+        db.exec("ALTER TABLE app_state ADD COLUMN otp_tokens_json TEXT NOT NULL DEFAULT '{}';");
+      } catch {
+        // Column already exists on fresh or migrated tables
+      }
       db.prepare('INSERT OR REPLACE INTO _migrations (version, applied_at) VALUES (?, ?)').run(
         CURRENT_SCHEMA_VERSION,
         new Date().toISOString(),
@@ -207,14 +249,28 @@ export function initStore(env: AppEnv): SyncStore {
       throw new Error(`Store database unseeded at ${filePath} and AUTO_SEED=false`);
     }
     state = createInitialSeedState(env);
-    writeStateToDb(db, state);
+    writeStateToDb(db, state, null);
   }
 
   return {
     getState: () => state!,
     setState: (next: StoreState) => {
-      state = next;
-      writeStateToDb(db, state);
+      const prev = state;
+      const versioned = { ...next, version: (prev?.version ?? 0) + 1 };
+      writeStateToDb(db, versioned, prev);
+      state = versioned;
+    },
+    mutateState: async <T>(
+      fn: (current: StoreState) => { next: StoreState; result: T } | Promise<{ next: StoreState; result: T }>,
+    ): Promise<T> => {
+      const prev = state!;
+      const { next, result } = await fn(prev);
+      if (next !== prev) {
+        const versioned = { ...next, version: (prev.version ?? 0) + 1 };
+        writeStateToDb(db, versioned, prev);
+        state = versioned;
+      }
+      return result;
     },
     close: () => db.close(),
   };

@@ -15,6 +15,8 @@ export interface CloudflareBindings {
 }
 
 let memoryState: StoreState | null = null;
+const memoryAppCache = new Map<string, ReturnType<typeof createApp>>();
+const d1AppCache = new WeakMap<D1Database, Map<string, ReturnType<typeof createApp>>>();
 
 function createMemoryStore(env: AppEnv): Store {
   return {
@@ -25,9 +27,47 @@ function createMemoryStore(env: AppEnv): Store {
       return memoryState;
     },
     setState: (next: StoreState) => {
-      memoryState = next;
+      memoryState = { ...next, version: (memoryState?.version ?? 0) + 1 };
+    },
+    mutateState: async <T>(
+      fn: (current: StoreState) => { next: StoreState; result: T } | Promise<{ next: StoreState; result: T }>,
+    ): Promise<T> => {
+      if (!memoryState) {
+        memoryState = createInitialSeedState(env);
+      }
+      const prev = memoryState;
+      const { next, result } = await fn(prev);
+      if (next !== prev) {
+        memoryState = { ...next, version: (prev.version ?? 0) + 1 };
+      }
+      return result;
     },
   };
+}
+
+function getOrCreateApp(bindings: CloudflareBindings, rawEnv: Record<string, string | undefined>) {
+  const envKey = JSON.stringify(rawEnv);
+  if (bindings.DB) {
+    let byEnv = d1AppCache.get(bindings.DB);
+    if (!byEnv) {
+      byEnv = new Map();
+      d1AppCache.set(bindings.DB, byEnv);
+    }
+    let app = byEnv.get(envKey);
+    if (!app) {
+      const env = parseEnv(rawEnv);
+      app = createApp(env, createD1Store(bindings.DB, env));
+      byEnv.set(envKey, app);
+    }
+    return app;
+  }
+  let app = memoryAppCache.get(envKey);
+  if (!app) {
+    const env = parseEnv(rawEnv);
+    app = createApp(env, createMemoryStore(env));
+    memoryAppCache.set(envKey, app);
+  }
+  return app;
 }
 
 function toStringRecord(bindings: CloudflareBindings): Record<string, string | undefined> {
@@ -51,9 +91,7 @@ export default {
       return bindings.ASSETS.fetch(request);
     }
 
-    const env = parseEnv(toStringRecord(bindings));
-    const store = bindings.DB ? createD1Store(bindings.DB, env) : createMemoryStore(env);
-    const app = createApp(env, store);
+    const app = getOrCreateApp(bindings, toStringRecord(bindings));
     return app.fetch(request, bindings, ctx);
   },
 };
