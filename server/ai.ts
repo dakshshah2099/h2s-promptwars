@@ -120,14 +120,17 @@ function buildCompactContext(snapshot: IntelligenceSnapshot, dataset?: NetworkDa
         daysOfSupply: f.daysOfSupply,
         riskLevel: f.riskLevel,
       })),
-    expiryRisks: snapshot.expiryRisks.slice(0, 10).map((e) => ({
-      batchId: e.batchId,
-      facility: e.facilityName,
-      medicine: e.medicineName,
-      atRiskUnits: e.atRiskUnits,
-      daysRemaining: e.daysRemaining,
-      wasteValue: e.wasteValue,
-    })),
+    expiryRisks: snapshot.expiryRisks
+      .filter((e) => e.atRiskUnits > 0)
+      .slice(0, 10)
+      .map((e) => ({
+        batchId: e.batchId,
+        facility: e.facilityName,
+        medicine: e.medicineName,
+        atRiskUnits: e.atRiskUnits,
+        daysRemaining: e.daysRemaining,
+        wasteValue: e.wasteValue,
+      })),
     proposals: snapshot.proposals.slice(0, 10).map((p) => ({
       id: p.id,
       from: p.fromFacilityName,
@@ -152,6 +155,52 @@ function buildCompactContext(snapshot: IntelligenceSnapshot, dataset?: NetworkDa
     })),
     facilityCount: dataset?.facilities.length,
   });
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function sanitizeHumanText(
+  text: string,
+  snapshot: IntelligenceSnapshot,
+  dataset?: NetworkDataset,
+): string {
+  let out = text;
+
+  const replacements: Array<[string, string]> = [];
+  for (const p of snapshot.proposals) {
+    replacements.push([p.id, `${p.fromFacilityName} → ${p.toFacilityName} ${p.medicineName} transfer`]);
+  }
+  for (const po of snapshot.procurement) {
+    replacements.push([po.id, `${po.facilityName} ${po.medicineName} purchase order`]);
+  }
+  if (dataset) {
+    for (const f of dataset.facilities) {
+      replacements.push([f.id, f.name]);
+    }
+    for (const m of dataset.medicines) {
+      replacements.push([m.id, m.name]);
+    }
+  }
+
+  // Replace longest IDs first so prefix IDs (like fac-a) don't clobber prop-fac-b-fac-a-...
+  replacements.sort((a, b) => b[0].length - a[0].length);
+  for (const [id, label] of replacements) {
+    if (!id) continue;
+    const quoted = new RegExp(`["'\`]${escapeRegExp(id)}["'\`]`, 'g');
+    out = out.replace(quoted, label);
+    const bare = new RegExp(`\\b${escapeRegExp(id)}\\b`, 'g');
+    out = out.replace(bare, label);
+  }
+
+  // Catch any remaining unmapped internal IDs
+  out = out
+    .replace(/["'`]?(?:prop|po-rec)-[a-z0-9-]+["'`]?/gi, 'recommended action')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return out;
 }
 
 function stripJsonFences(raw: string): string {
@@ -240,8 +289,16 @@ export class AiRouterService {
           [
             {
               role: 'system',
-              content:
-                'You are MedPulse AI Supply Copilot & Operator Assistant. Answer strictly using ONLY the supplied JSON telemetry. Never invent stock quantities, batch IDs, or facilities. If the operator instructs you to execute an action (approve/modify/reject a transfer, approve a PO, advance simulation 1/3/7 days, inject a shock, switch scenario, or reset), populate "command" with one of: {"type":"NONE"}, {"type":"STEP_SIMULATION","days":1|3|7}, {"type":"DECIDE_TRANSFER","action":"APPROVE"|"MODIFY"|"REJECT","proposalId"?:string,"fromFacilityQuery"?:string,"toFacilityQuery"?:string,"medicineQuery"?:string,"quantity"?:number}, {"type":"APPROVE_PROCUREMENT","recommendationId"?:string,"facilityQuery"?:string,"medicineQuery"?:string}, {"type":"INJECT_SHOCK","shockType":"DEMAND_SPIKE"|"SUPPLY_DELAY"|"BATCH_SPOILAGE","facilityQuery"?:string,"medicineQuery"?:string,"multiplier"?:number,"delayDays"?:number}, {"type":"LOAD_SCENARIO","scenarioId":"classic-3-facility"|"regional-6-facility"}, {"type":"RESET_SCENARIO"}. Return valid JSON matching: {"answer": string, "citedFacilities": string[], "citedBatches": string[], "suggestedAction": string, "command": object}.',
+              content: [
+                'You are MedPulse AI Supply Copilot for hospital pharmacy and logistics operators.',
+                'Write crisp, human-friendly plain English (2–3 sentences max). Lead with the bottom-line answer, then cite exact quantities, days of supply, and waste/cost impact using ONLY the supplied JSON telemetry.',
+                'STRICT FORMATTING RULES:',
+                '1. NEVER write internal system IDs (such as prop-*, po-rec-*, fac-*, med-*, reg-*, brief-*) in "answer", "suggestedAction", "citedFacilities", or "citedBatches". Always use human-readable facility names, medicine names, and batch codes (e.g., B-X-01).',
+                '2. Internal IDs belong ONLY inside "command.proposalId" or "command.recommendationId".',
+                '3. Omit zero-risk or non-actionable items; do not pad answers with irrelevant batch details.',
+                '4. If the operator instructs you to execute an action (approve/modify/reject a transfer, approve a PO, advance simulation 1/3/7 days, inject a shock, switch scenario, or reset), populate "command" with one of: {"type":"NONE"}, {"type":"STEP_SIMULATION","days":1|3|7}, {"type":"DECIDE_TRANSFER","action":"APPROVE"|"MODIFY"|"REJECT","proposalId"?:string,"fromFacilityQuery"?:string,"toFacilityQuery"?:string,"medicineQuery"?:string,"quantity"?:number}, {"type":"APPROVE_PROCUREMENT","recommendationId"?:string,"facilityQuery"?:string,"medicineQuery"?:string}, {"type":"INJECT_SHOCK","shockType":"DEMAND_SPIKE"|"SUPPLY_DELAY"|"BATCH_SPOILAGE","facilityQuery"?:string,"medicineQuery"?:string,"multiplier"?:number,"delayDays"?:number}, {"type":"LOAD_SCENARIO","scenarioId":"classic-3-facility"|"regional-6-facility"}, {"type":"RESET_SCENARIO"}.',
+                'Return valid JSON matching: {"answer": string, "citedFacilities": string[], "citedBatches": string[], "suggestedAction": string, "command": object}.',
+              ].join('\n'),
             },
             {
               role: 'user',
@@ -251,7 +308,19 @@ export class AiRouterService {
           true,
         );
         const parsed = copilotJsonSchema.parse(JSON.parse(stripJsonFences(content)));
-        return { ...parsed, modelUsed, mode: 'LIVE' };
+        const validBatchIds = new Set(dataset.batches.map((b) => b.id));
+        const facilityIdToName = new Map(dataset.facilities.map((f) => [f.id, f.name]));
+        return {
+          ...parsed,
+          answer: sanitizeHumanText(parsed.answer, snapshot, dataset),
+          suggestedAction: sanitizeHumanText(parsed.suggestedAction, snapshot, dataset),
+          citedFacilities: parsed.citedFacilities.map((f) => facilityIdToName.get(f) ?? f),
+          citedBatches: parsed.citedBatches.filter(
+            (b) => validBatchIds.has(b) || !/^(?:prop|po-rec|fac|med|reg)-/i.test(b),
+          ),
+          modelUsed,
+          mode: 'LIVE',
+        };
       } catch {
         // Fall through to deterministic grounded answer
       }
@@ -348,7 +417,7 @@ export class AiRouterService {
             {
               role: 'system',
               content:
-                'You are MedPulse AI Decision Intelligence. Rewrite each briefing rootCause, recommendedAction, and counterfactual and each proposal narrative into crisp clinical supply-chain prose using ONLY supplied numbers. Return JSON: {"briefings":[{"id":string,"rootCause":string,"recommendedAction":string,"counterfactual":string}],"proposalNotes":[{"proposalId":string,"narrative":string}]}.',
+                'You are MedPulse AI Decision Intelligence. Rewrite each briefing rootCause, recommendedAction, and counterfactual and each proposal narrative into crisp, plain-English clinical supply-chain prose using ONLY supplied numbers. NEVER include internal system IDs (prop-*, po-rec-*, fac-*, med-*, brief-*) in any text field; use facility names, medicine names, and batch codes. Return JSON: {"briefings":[{"id":string,"rootCause":string,"recommendedAction":string,"counterfactual":string}],"proposalNotes":[{"proposalId":string,"narrative":string}]}.',
             },
             {
               role: 'user',
@@ -364,15 +433,18 @@ export class AiRouterService {
           return ov
             ? {
                 ...b,
-                rootCause: ov.rootCause,
-                recommendedAction: ov.recommendedAction,
-                counterfactual: ov.counterfactual,
+                rootCause: sanitizeHumanText(ov.rootCause, snapshot),
+                recommendedAction: sanitizeHumanText(ov.recommendedAction, snapshot),
+                counterfactual: sanitizeHumanText(ov.counterfactual, snapshot),
               }
             : b;
         });
         return {
           briefings: enrichedBriefings,
-          proposalNotes: parsed.proposalNotes,
+          proposalNotes: parsed.proposalNotes.map((n) => ({
+            ...n,
+            narrative: sanitizeHumanText(n.narrative, snapshot),
+          })),
           modelUsed,
           mode: 'LIVE',
         };
@@ -408,7 +480,7 @@ export class AiRouterService {
             {
               role: 'system',
               content:
-                'Draft a concise clinical supply-chain authorization memo in Markdown for authorized personnel using ONLY the supplied telemetry. Include: Risk Summary, Recommended Transfer/Procurement Action, Constraints Verified, and Counterfactual Impact.',
+                'Draft a concise clinical supply-chain authorization memo in Markdown for authorized personnel using ONLY the supplied telemetry. Include: Risk Summary, Recommended Transfer/Procurement Action, Constraints Verified, and Counterfactual Impact. NEVER write raw internal IDs (prop-*, po-rec-*, fac-*, med-*); refer to corridors by facility names, medicine names, quantities, and batch codes.',
             },
             {
               role: 'user',
@@ -421,7 +493,7 @@ export class AiRouterService {
           title: targetProposal
             ? `Transfer Authorization Memo: ${targetProposal.medicineName} (${targetProposal.fromFacilityName} → ${targetProposal.toFacilityName})`
             : `Network Risk & Procurement Memo — Sim Day ${snapshot.currentSimDay}`,
-          markdown: content.trim(),
+          markdown: sanitizeHumanText(content.trim(), snapshot),
           modelUsed,
           mode: 'LIVE',
         };

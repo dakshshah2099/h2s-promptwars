@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseEnv } from '../server/env.js';
 import { initStore } from '../server/store.js';
 import { createApp } from '../server/app.js';
+import { sanitizeHumanText } from '../server/ai.js';
+import { createClassicPreset } from '../src/data/classicPreset.js';
+import { analyzeCoreIntelligence } from '../src/engine/briefings.js';
 
 const tempDirs: string[] = [];
 const openStores: Array<{ close?: () => void }> = [];
@@ -309,5 +312,19 @@ describe('AI Multi-Provider Router & Endpoints', () => {
     };
     expect(confirmed.actionStatus).toBe('EXECUTED');
     expect(confirmed.dashboard.currentSimDay).toBe(3);
+  });
+
+  it('sanitizes leaked internal proposal, procurement, facility, and medicine IDs from AI text', () => {
+    const dataset = createClassicPreset();
+    const snapshot = analyzeCoreIntelligence(dataset);
+    const prop = snapshot.proposals[0]!;
+    const raw = `Approve "${prop.id}" to move med-x to fac-a before stockout.`;
+    const clean = sanitizeHumanText(raw, snapshot, dataset);
+
+    expect(clean).not.toContain(prop.id);
+    expect(clean).not.toContain('med-x');
+    expect(clean).not.toContain('fac-a');
+    expect(clean).toContain('Medicine X');
+    expect(clean).toContain('Facility A (Metro Clinic)');
   });
 });
