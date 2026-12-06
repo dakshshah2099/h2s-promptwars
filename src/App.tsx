@@ -136,7 +136,6 @@ export function App() {
         e.altKey ||
         tag === 'input' ||
         tag === 'textarea' ||
-        tag === 'select' ||
         target?.isContentEditable
       ) {
         return;
