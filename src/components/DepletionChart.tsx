@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FacilityMedicineForecast } from '../engine/types.js';
 import { Combobox } from './Combobox.js';
 
@@ -18,26 +18,27 @@ function formatCount(val: number): string {
 export function DepletionChart({ forecasts, selectedKey, onSelectKey }: DepletionChartProps) {
   const [selectedPointKey, setSelectedPointKey] = useState<string | null>(null);
 
-  if (forecasts.length === 0) {
-    return null;
-  }
-
-  // Unique facilities present in current scenario
-  const facilities: Array<{ id: string; name: string }> = [];
-  const seenFac = new Set<string>();
-  for (const f of forecasts) {
-    if (!seenFac.has(f.facilityId)) {
-      seenFac.add(f.facilityId);
-      facilities.push({ id: f.facilityId, name: f.facilityName });
+  const facilities = useMemo(() => {
+    const list: Array<{ id: string; name: string }> = [];
+    const seenFac = new Set<string>();
+    for (const f of forecasts) {
+      if (!seenFac.has(f.facilityId)) {
+        seenFac.add(f.facilityId);
+        list.push({ id: f.facilityId, name: f.facilityName });
+      }
     }
-  }
+    return list;
+  }, [forecasts]);
 
   const [rawFacId, rawMedId] = selectedKey.split('::');
   const activeFacilityId =
-    facilities.find((f) => f.id === rawFacId)?.id ?? facilities[0]!.id;
-  const facilityForecasts = forecasts.filter((f) => f.facilityId === activeFacilityId);
+    facilities.find((f) => f.id === rawFacId)?.id ?? facilities[0]?.id ?? '';
+  const facilityForecasts = useMemo(
+    () => forecasts.filter((f) => f.facilityId === activeFacilityId),
+    [forecasts, activeFacilityId],
+  );
 
-  if (facilityForecasts.length === 0) {
+  if (forecasts.length === 0 || facilityForecasts.length === 0) {
     return null;
   }
 

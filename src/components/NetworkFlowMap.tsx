@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus } from 'lucide-react';
 import type {
   Facility,
@@ -84,6 +84,9 @@ export function NetworkFlowMap({
     origX: number;
     origY: number;
   }>({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+  const svgGroupRef = useRef<SVGGElement | null>(null);
+  const pendingPanRef = useRef<{ x: number; y: number } | null>(null);
+  const rafIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     const el = svgRef.current;
@@ -98,82 +101,131 @@ export function NetworkFlowMap({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
-  if (facilities.length === 0) return null;
+  const { coords, width, height, cx, cy, minX, minY, vbW, vbH, fitCx, fitCy } = useMemo(() => {
+    const w0 = 720;
+    const h0 = Math.max(340, Math.min(460, 260 + facilities.length * 16));
+    const padX = 64;
+    const padY = 52;
+    const cx0 = w0 / 2;
+    const cy0 = h0 / 2;
 
-  const width = 720;
-  const height = Math.max(340, Math.min(460, 260 + facilities.length * 16));
-  const padX = 64;
-  const padY = 52;
-  const cx = width / 2;
-  const cy = height / 2;
-
-  const coords = new Map<string, { x: number; y: number }>();
-  if (facilities.length <= 8) {
-    const rx = cx - padX;
-    const ry = cy - padY;
-    facilities.forEach((f, idx) => {
-      const angle = (idx / facilities.length) * Math.PI * 2 - Math.PI / 2;
-      coords.set(f.id, {
-        x: cx + Math.cos(angle) * rx,
-        y: cy + Math.sin(angle) * ry,
+    const map = new Map<string, { x: number; y: number }>();
+    if (facilities.length <= 8) {
+      const rx = cx0 - padX;
+      const ry = cy0 - padY;
+      facilities.forEach((f, idx) => {
+        const angle = (idx / facilities.length) * Math.PI * 2 - Math.PI / 2;
+        map.set(f.id, {
+          x: cx0 + Math.cos(angle) * rx,
+          y: cy0 + Math.sin(angle) * ry,
+        });
       });
-    });
-  } else {
-    // Multi-ring layout for larger imported networks
-    const innerCount = Math.ceil(facilities.length * 0.38);
-    const outerCount = facilities.length - innerCount;
-    facilities.forEach((f, idx) => {
-      const isInner = idx < innerCount;
-      const ringIdx = isInner ? idx : idx - innerCount;
-      const ringTotal = isInner ? innerCount : outerCount;
-      const rx = (cx - padX) * (isInner ? 0.48 : 1);
-      const ry = (cy - padY) * (isInner ? 0.48 : 1);
-      const angle = (ringIdx / ringTotal) * Math.PI * 2 - Math.PI / 2 + (isInner ? 0.3 : 0);
-      coords.set(f.id, {
-        x: cx + Math.cos(angle) * rx,
-        y: cy + Math.sin(angle) * ry,
-      });
-    });
-  }
-
-  // Fit viewBox tightly around actual node bounds + arc margin
-  const allPos = Array.from(coords.values());
-  const minX = Math.min(...allPos.map((p) => p.x)) - 62;
-  const maxX = Math.max(...allPos.map((p) => p.x)) + 62;
-  const minY = Math.min(...allPos.map((p) => p.y)) - 48;
-  const maxY = Math.max(...allPos.map((p) => p.y)) + 48;
-  const vbW = Math.max(320, maxX - minX);
-  const vbH = Math.max(220, maxY - minY);
-  const fitCx = minX + vbW / 2;
-  const fitCy = minY + vbH / 2;
-
-  // Group proposals by directed (from -> to) corridor so parallel medicines never overlap
-  const corridorMap = new Map<string, CorridorGroup>();
-  for (const p of proposals) {
-    const key = `${p.fromFacilityId}::${p.toFacilityId}`;
-    const existing = corridorMap.get(key);
-    if (existing) {
-      existing.items.push(p);
-      existing.totalUnits += p.quantity;
     } else {
-      corridorMap.set(key, {
-        key,
-        fromFacilityId: p.fromFacilityId,
-        fromFacilityName: p.fromFacilityName,
-        toFacilityId: p.toFacilityId,
-        toFacilityName: p.toFacilityName,
-        items: [p],
-        totalUnits: p.quantity,
+      const innerCount = Math.ceil(facilities.length * 0.38);
+      const outerCount = facilities.length - innerCount;
+      facilities.forEach((f, idx) => {
+        const isInner = idx < innerCount;
+        const ringIdx = isInner ? idx : idx - innerCount;
+        const ringTotal = isInner ? innerCount : outerCount;
+        const rx = (cx0 - padX) * (isInner ? 0.48 : 1);
+        const ry = (cy0 - padY) * (isInner ? 0.48 : 1);
+        const angle = (ringIdx / ringTotal) * Math.PI * 2 - Math.PI / 2 + (isInner ? 0.3 : 0);
+        map.set(f.id, {
+          x: cx0 + Math.cos(angle) * rx,
+          y: cy0 + Math.sin(angle) * ry,
+        });
       });
     }
-  }
-  const corridors = Array.from(corridorMap.values());
+
+    if (map.size === 0) {
+      return {
+        coords: map,
+        width: w0,
+        height: h0,
+        cx: cx0,
+        cy: cy0,
+        minX: 0,
+        minY: 0,
+        vbW: 320,
+        vbH: 220,
+        fitCx: 160,
+        fitCy: 110,
+      };
+    }
+    const allPos = Array.from(map.values());
+    const mX = Math.min(...allPos.map((p) => p.x)) - 62;
+    const xX = Math.max(...allPos.map((p) => p.x)) + 62;
+    const mY = Math.min(...allPos.map((p) => p.y)) - 48;
+    const xY = Math.max(...allPos.map((p) => p.y)) + 48;
+    const w = Math.max(320, xX - mX);
+    const h = Math.max(220, xY - mY);
+    return {
+      coords: map,
+      width: w0,
+      height: h0,
+      cx: cx0,
+      cy: cy0,
+      minX: mX,
+      minY: mY,
+      vbW: w,
+      vbH: h,
+      fitCx: mX + w / 2,
+      fitCy: mY + h / 2,
+    };
+  }, [facilities]);
+
+  const corridors = useMemo(() => {
+    const corridorMap = new Map<string, CorridorGroup>();
+    for (const p of proposals) {
+      const key = `${p.fromFacilityId}::${p.toFacilityId}`;
+      const existing = corridorMap.get(key);
+      if (existing) {
+        existing.items.push(p);
+        existing.totalUnits += p.quantity;
+      } else {
+        corridorMap.set(key, {
+          key,
+          fromFacilityId: p.fromFacilityId,
+          fromFacilityName: p.fromFacilityName,
+          toFacilityId: p.toFacilityId,
+          toFacilityName: p.toFacilityName,
+          items: [p],
+          totalUnits: p.quantity,
+        });
+      }
+    }
+    return Array.from(corridorMap.values());
+  }, [proposals]);
+
+  const facilityStatusMap = useMemo(() => {
+    const map = new Map<string, 'CRITICAL' | 'WARNING' | 'HEALTHY'>();
+    for (const f of forecasts) {
+      const curr = map.get(f.facilityId);
+      if (f.riskLevel === 'CRITICAL') {
+        map.set(f.facilityId, 'CRITICAL');
+      } else if (f.riskLevel === 'WARNING' && curr !== 'CRITICAL') {
+        map.set(f.facilityId, 'WARNING');
+      } else if (!curr) {
+        map.set(f.facilityId, 'HEALTHY');
+      }
+    }
+    return map;
+  }, [forecasts]);
+
+  const baseRoutes = useMemo(() => {
+    const renderedBasePairs = new Set<string>();
+    return routes.filter((r) => {
+      const pair = [r.fromFacilityId, r.toFacilityId].sort().join('::');
+      if (renderedBasePairs.has(pair) && !r.disrupted) return false;
+      renderedBasePairs.add(pair);
+      return true;
+    });
+  }, [routes]);
+
+  if (facilities.length === 0) return null;
 
   function getFacilityStatus(facId: string): 'CRITICAL' | 'WARNING' | 'HEALTHY' {
-    const facForecasts = forecasts.filter((f) => f.facilityId === facId);
-    if (facForecasts.some((f) => f.riskLevel === 'CRITICAL')) return 'CRITICAL';
-    if (facForecasts.some((f) => f.riskLevel === 'WARNING')) return 'WARNING';
-    return 'HEALTHY';
+    return facilityStatusMap.get(facId) ?? 'HEALTHY';
   }
 
   const ringColor = {
@@ -210,6 +262,7 @@ export function NetworkFlowMap({
       origX: pan.x,
       origY: pan.y,
     };
+    pendingPanRef.current = { x: pan.x, y: pan.y };
     setIsDragging(true);
   }
 
@@ -220,15 +273,36 @@ export function NetworkFlowMap({
     if (Math.hypot(dx, dy) > 4) {
       dragState.current.moved = true;
     }
-    setPan({
+    const nextPan = {
       x: dragState.current.origX + dx / zoom,
       y: dragState.current.origY + dy / zoom,
-    });
+    };
+    pendingPanRef.current = nextPan;
+    if (rafIdRef.current === null) {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        const p = pendingPanRef.current;
+        if (p && svgGroupRef.current) {
+          svgGroupRef.current.setAttribute(
+            'transform',
+            `translate(${fitCx} ${fitCy}) scale(${zoom}) translate(${-fitCx + p.x} ${-fitCy + p.y})`,
+          );
+        }
+      });
+    }
   }
 
   function handlePointerUp() {
     dragState.current.active = false;
     setIsDragging(false);
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    if (pendingPanRef.current) {
+      setPan(pendingPanRef.current);
+      pendingPanRef.current = null;
+    }
   }
 
   const activeFacility = facilities.find((f) => f.id === selectedId) ?? facilities[0]!;
@@ -238,15 +312,6 @@ export function NetworkFlowMap({
   const activeCorridor = selectedCorridorKey
     ? corridors.find((c) => c.key === selectedCorridorKey) ?? null
     : null;
-
-  // Deduplicate undirected base routes to avoid double-drawing A-B and B-A hairlines
-  const renderedBasePairs = new Set<string>();
-  const baseRoutes = routes.filter((r) => {
-    const pair = [r.fromFacilityId, r.toFacilityId].sort().join('::');
-    if (renderedBasePairs.has(pair) && !r.disrupted) return false;
-    renderedBasePairs.add(pair);
-    return true;
-  });
 
   const visibleCorridors = focusedOnly
     ? corridors.filter(
@@ -381,6 +446,7 @@ export function NetworkFlowMap({
             </defs>
 
             <g
+              ref={svgGroupRef}
               transform={`translate(${fitCx} ${fitCy}) scale(${zoom}) translate(${-fitCx + pan.x} ${-fitCy + pan.y})`}
             >
               <rect

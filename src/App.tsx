@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Clock,
@@ -22,15 +22,27 @@ import {
 import { BrandLogo } from './components/BrandLogo.js';
 import { LoginView, type AuthUser } from './components/LoginView.js';
 import { OverviewTab } from './components/OverviewTab.js';
-import { InventoryTab } from './components/InventoryTab.js';
-import { ExpiryTab } from './components/ExpiryTab.js';
-import { RedistributionTab } from './components/RedistributionTab.js';
-import { ProcurementTab } from './components/ProcurementTab.js';
-import { AuditTab } from './components/AuditTab.js';
 import { ShockDialog } from './components/ShockDialog.js';
 import { ImportExportDialog } from './components/ImportExportDialog.js';
 import { DispenseDialog, ReceiveBatchDialog } from './components/OperationsDialogs.js';
-import { UsersTab } from './components/UsersTab.js';
+const InventoryTab = lazy(() =>
+  import('./components/InventoryTab.js').then((m) => ({ default: m.InventoryTab })),
+);
+const ExpiryTab = lazy(() =>
+  import('./components/ExpiryTab.js').then((m) => ({ default: m.ExpiryTab })),
+);
+const RedistributionTab = lazy(() =>
+  import('./components/RedistributionTab.js').then((m) => ({ default: m.RedistributionTab })),
+);
+const ProcurementTab = lazy(() =>
+  import('./components/ProcurementTab.js').then((m) => ({ default: m.ProcurementTab })),
+);
+const AuditTab = lazy(() =>
+  import('./components/AuditTab.js').then((m) => ({ default: m.AuditTab })),
+);
+const UsersTab = lazy(() =>
+  import('./components/UsersTab.js').then((m) => ({ default: m.UsersTab })),
+);
 import { formatSimDate } from './engine/dates.js';
 import type { ShockPayload } from './engine/shocks.js';
 import type {
@@ -705,50 +717,58 @@ export function App() {
             </div>
           ) : (
             <div key={activeTab} className="view-enter">
-              {activeTab === 'overview' ? (
-                <OverviewTab
-                  intelligence={dashboard.intelligence}
-                  facilities={dashboard.dataset.facilities}
-                  routes={dashboard.dataset.routes}
-                  inTransit={dashboard.inTransit}
-                  selectedChartKey={selectedChartKey}
-                  onSelectChartKey={setSelectedChartKey}
-                  aiConfigured={Boolean(health?.aiConfigured)}
-                  llmModel={health?.llmModel ?? 'openai/gpt-oss-120b'}
-                  onDashboardUpdate={(nextDash) => setDashboard(nextDash as DashboardResponse)}
-                />
-              ) : activeTab === 'inventory' ? (
-                <InventoryTab forecasts={dashboard.intelligence.forecasts} />
-              ) : activeTab === 'expiry' ? (
-                <ExpiryTab expiryRisks={dashboard.intelligence.expiryRisks} />
-              ) : activeTab === 'redistribution' ? (
-                <RedistributionTab
-                  proposals={dashboard.intelligence.proposals}
-                  inTransit={dashboard.inTransit}
-                  userRole={user.role}
-                  userFacilityId={user.facilityId}
-                  onDecide={handleTransferDecide}
-                  onReceiveTransfer={handleReceiveTransfer}
-                />
-              ) : activeTab === 'procurement' ? (
-                <ProcurementTab
-                  recommendations={dashboard.intelligence.procurement}
-                  scheduledOrders={dashboard.scheduledOrders}
-                  userRole={user.role}
-                  userFacilityId={user.facilityId}
-                  currentSimDay={dashboard.currentSimDay}
-                  onApprovePo={handleApprovePo}
-                  onReceivePo={handleReceivePo}
-                />
-              ) : activeTab === 'users' && (user.role === 'DIRECTOR' || user.role === 'OFFICER') ? (
-                <UsersTab
-                  facilities={dashboard.dataset.facilities}
-                  currentUserId={user.id}
-                  userRole={user.role}
-                />
-              ) : (
-                <AuditTab auditLog={dashboard.auditLog} />
-              )}
+              <Suspense
+                fallback={
+                  <div className="rounded-xl border border-[#D4CBBC] bg-white p-6 text-sm text-[#57534E]">
+                    Loading workspace module…
+                  </div>
+                }
+              >
+                {activeTab === 'overview' ? (
+                  <OverviewTab
+                    intelligence={dashboard.intelligence}
+                    facilities={dashboard.dataset.facilities}
+                    routes={dashboard.dataset.routes}
+                    inTransit={dashboard.inTransit}
+                    selectedChartKey={selectedChartKey}
+                    onSelectChartKey={setSelectedChartKey}
+                    aiConfigured={Boolean(health?.aiConfigured)}
+                    llmModel={health?.llmModel ?? 'openai/gpt-oss-120b'}
+                    onDashboardUpdate={(nextDash) => setDashboard(nextDash as DashboardResponse)}
+                  />
+                ) : activeTab === 'inventory' ? (
+                  <InventoryTab forecasts={dashboard.intelligence.forecasts} />
+                ) : activeTab === 'expiry' ? (
+                  <ExpiryTab expiryRisks={dashboard.intelligence.expiryRisks} />
+                ) : activeTab === 'redistribution' ? (
+                  <RedistributionTab
+                    proposals={dashboard.intelligence.proposals}
+                    inTransit={dashboard.inTransit}
+                    userRole={user.role}
+                    userFacilityId={user.facilityId}
+                    onDecide={handleTransferDecide}
+                    onReceiveTransfer={handleReceiveTransfer}
+                  />
+                ) : activeTab === 'procurement' ? (
+                  <ProcurementTab
+                    recommendations={dashboard.intelligence.procurement}
+                    scheduledOrders={dashboard.scheduledOrders}
+                    userRole={user.role}
+                    userFacilityId={user.facilityId}
+                    currentSimDay={dashboard.currentSimDay}
+                    onApprovePo={handleApprovePo}
+                    onReceivePo={handleReceivePo}
+                  />
+                ) : activeTab === 'users' && (user.role === 'DIRECTOR' || user.role === 'OFFICER') ? (
+                  <UsersTab
+                    facilities={dashboard.dataset.facilities}
+                    currentUserId={user.id}
+                    userRole={user.role}
+                  />
+                ) : (
+                  <AuditTab auditLog={dashboard.auditLog} />
+                )}
+              </Suspense>
             </div>
           )}
         </main>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Package, Sparkles } from 'lucide-react';
 import type {
   DecisionBriefing,
@@ -49,10 +49,27 @@ export function OverviewTab({
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | DecisionBriefing['category']>('ALL');
   const [showAllBriefings, setShowAllBriefings] = useState(false);
 
-  const filteredBriefings =
-    categoryFilter === 'ALL'
-      ? displayedBriefings
-      : displayedBriefings.filter((b) => b.category === categoryFilter);
+  const categoryCounts = useMemo(() => {
+    const counts: Record<'ALL' | DecisionBriefing['category'], number> = {
+      ALL: displayedBriefings.length,
+      STOCKOUT: 0,
+      EXPIRY: 0,
+      REDISTRIBUTION: 0,
+      PROCUREMENT: 0,
+    };
+    for (const b of displayedBriefings) {
+      counts[b.category] += 1;
+    }
+    return counts;
+  }, [displayedBriefings]);
+
+  const filteredBriefings = useMemo(
+    () =>
+      categoryFilter === 'ALL'
+        ? displayedBriefings
+        : displayedBriefings.filter((b) => b.category === categoryFilter),
+    [displayedBriefings, categoryFilter],
+  );
   const visibleBriefings = showAllBriefings ? filteredBriefings : filteredBriefings.slice(0, 8);
 
   async function handleEnrichBriefings() {
@@ -168,10 +185,7 @@ export function OverviewTab({
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {(['ALL', 'STOCKOUT', 'EXPIRY', 'REDISTRIBUTION', 'PROCUREMENT'] as const).map((cat) => {
-            const count =
-              cat === 'ALL'
-                ? displayedBriefings.length
-                : displayedBriefings.filter((b) => b.category === cat).length;
+            const count = categoryCounts[cat];
             const active = categoryFilter === cat;
             return (
               <button

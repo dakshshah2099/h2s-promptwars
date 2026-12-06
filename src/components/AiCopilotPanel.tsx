@@ -19,6 +19,7 @@ interface CopilotAnswer {
   actionStatus?: 'EXECUTED' | 'BLOCKED' | 'PENDING_CONFIRMATION' | 'NONE';
   actionTaken?: string;
   pendingCommand?: unknown;
+  confirmToken?: string;
   dashboard?: unknown;
   modelUsed: string;
   mode: 'LIVE' | 'FALLBACK';
@@ -125,7 +126,10 @@ export function AiCopilotPanel({
       const res = await fetch('/api/ai/copilot/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: result.pendingCommand }),
+        body: JSON.stringify({
+          command: result.pendingCommand,
+          ...(result.confirmToken ? { confirmToken: result.confirmToken } : {}),
+        }),
       });
       const data = (await res.json()) as {
         actionStatus?: 'EXECUTED' | 'BLOCKED' | 'NONE';
