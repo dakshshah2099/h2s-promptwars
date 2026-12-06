@@ -26,6 +26,7 @@ export default defineConfig({
       API_PORT: '3011',
       VITE_PORT: '5179',
       DATA_FILE_PATH: e2eDbPath,
+      LLM_API_KEY: '',
     },
     timeout: 30_000,
   },
