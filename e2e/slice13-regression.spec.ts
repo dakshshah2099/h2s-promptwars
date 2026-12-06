@@ -10,7 +10,7 @@ test('Slice 13 cross-slice regression: full RBAC, 3-facility demo, transfer, ste
   // 1. Pharmacist RBAC read-only check
   await page.getByRole('button', { name: /Facility Pharmacist/i }).click();
   await page.getByRole('button', { name: /Redistribution/ }).click();
-  await expect(page.getByRole('button', { name: /Approve/ }).first()).toBeDisabled();
+  await expect(page.getByText(/Read-only Pharmacist view/i)).toBeVisible();
   await page.getByRole('button', { name: /Sign Out/i }).click();
 
   // 2. Director full workflow

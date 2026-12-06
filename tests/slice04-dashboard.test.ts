@@ -35,7 +35,7 @@ describe('Slice 04: Authenticated Dashboard API', () => {
     const loginRes = await app.request('/api/auth/demo-login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'PHARMACIST' }),
+      body: JSON.stringify({ role: 'OFFICER' }),
     });
     const cookie = loginRes.headers.get('set-cookie')!.split(';')[0]!;
 

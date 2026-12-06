@@ -207,7 +207,7 @@ describe('AI Multi-Provider Router & Endpoints', () => {
     const blockedRes = await app.request('/api/ai/copilot', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: pharmCookie },
-      body: JSON.stringify({ question: 'Advance simulation +3d' }),
+      body: JSON.stringify({ question: 'Advance simulation +3d', requireConfirmation: false }),
     });
     expect(blockedRes.status).toBe(200);
     const blocked = (await blockedRes.json()) as { actionStatus: string; actionTaken: string };
@@ -215,10 +215,19 @@ describe('AI Multi-Provider Router & Endpoints', () => {
     expect(blocked.actionTaken).toContain('PHARMACIST');
 
     const directorCookie = await loginAs(app, 'DIRECTOR');
-    const stepRes = await app.request('/api/ai/copilot', {
+    const pendingRes = await app.request('/api/ai/copilot', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: directorCookie },
       body: JSON.stringify({ question: 'Advance simulation +3d' }),
+    });
+    expect(pendingRes.status).toBe(200);
+    const pending = (await pendingRes.json()) as { actionStatus: string };
+    expect(pending.actionStatus).toBe('PENDING_CONFIRMATION');
+
+    const stepRes = await app.request('/api/ai/copilot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: directorCookie },
+      body: JSON.stringify({ question: 'Advance simulation +3d', requireConfirmation: false }),
     });
     expect(stepRes.status).toBe(200);
     const stepped = (await stepRes.json()) as {
