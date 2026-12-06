@@ -85,25 +85,34 @@ export function advanceSimulationDays(
     batches = activeBatches;
 
     // 4. Consume daily demand in strict FEFO order
+    const consMap = new Map(
+      consumption.map((c) => [`${c.facilityId}::${c.medicineId}`, c]),
+    );
+    const batchesByKey = new Map<string, typeof batches>();
+    for (const b of batches) {
+      if (b.quantity <= 0) continue;
+      const key = `${b.facilityId}::${b.medicineId}`;
+      const list = batchesByKey.get(key);
+      if (list) list.push(b);
+      else batchesByKey.set(key, [b]);
+    }
+    for (const list of batchesByKey.values()) {
+      list.sort((a, b) => a.expiryDay - b.expiryDay);
+    }
+
     for (const fac of initialDataset.facilities) {
       for (const med of initialDataset.medicines) {
-        let rec = consumption.find(
-          (c) => c.facilityId === fac.id && c.medicineId === med.id,
-        );
+        const key = `${fac.id}::${med.id}`;
+        const matching = batchesByKey.get(key) ?? [];
+        let rec = consMap.get(key);
         if (!rec) {
-          const hasBatches = batches.some(
-            (b) => b.facilityId === fac.id && b.medicineId === med.id && b.quantity > 0,
-          );
-          if (!hasBatches) continue;
+          if (matching.length === 0) continue;
           rec = { facilityId: fac.id, medicineId: med.id, dailyHistory: [1] };
           consumption.push(rec);
+          consMap.set(key, rec);
         }
         const fit = fitDampedHolt(rec.dailyHistory);
         const demanded = Math.max(0, Math.round(fit.avgDailyDemand));
-
-        const matching = batches
-          .filter((b) => b.facilityId === fac.id && b.medicineId === med.id && b.quantity > 0)
-          .sort((a, b) => a.expiryDay - b.expiryDay);
 
         let remainingNeed = demanded;
         for (const b of matching) {
@@ -113,7 +122,10 @@ export function advanceSimulationDays(
           remainingNeed = Math.max(0, Math.round(remainingNeed - take));
         }
 
-        rec.dailyHistory = [...rec.dailyHistory.slice(-29), demanded];
+        if (rec.dailyHistory.length >= 30) {
+          rec.dailyHistory.shift();
+        }
+        rec.dailyHistory.push(demanded);
       }
     }
 

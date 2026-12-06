@@ -17,6 +17,27 @@ export function generateProcurementPlan(
   scheduledOrders: ScheduledPurchaseOrder[] = [],
 ): ProcurementRecommendation[] {
   const medMap = new Map(dataset.medicines.map((m) => [m.id, m]));
+  const inTransitByKey = new Map<string, InTransitShipment[]>();
+  for (const s of inTransit) {
+    const key = `${s.toFacilityId}::${s.medicineId}`;
+    const list = inTransitByKey.get(key);
+    if (list) list.push(s);
+    else inTransitByKey.set(key, [s]);
+  }
+  const proposalsByKey = new Map<string, TransferProposal[]>();
+  for (const p of proposals) {
+    const key = `${p.toFacilityId}::${p.medicineId}`;
+    const list = proposalsByKey.get(key);
+    if (list) list.push(p);
+    else proposalsByKey.set(key, [p]);
+  }
+  const ordersByKey = new Map<string, ScheduledPurchaseOrder[]>();
+  for (const po of scheduledOrders) {
+    const key = `${po.facilityId}::${po.medicineId}`;
+    const list = ordersByKey.get(key);
+    if (list) list.push(po);
+    else ordersByKey.set(key, [po]);
+  }
   const recs: ProcurementRecommendation[] = [];
 
   for (const f of forecasts) {
@@ -33,31 +54,17 @@ export function generateProcurementPlan(
     const arrivesInTime = (arrivalDay: number) =>
       f.predictedStockoutDay === null || arrivalDay <= Math.ceil(f.predictedStockoutDay);
 
-    const inTransitInbound = inTransit
-      .filter(
-        (s) =>
-          s.toFacilityId === f.facilityId &&
-          s.medicineId === med.id &&
-          arrivesInTime(s.arrivalDay),
-      )
+    const key = `${f.facilityId}::${med.id}`;
+    const inTransitInbound = (inTransitByKey.get(key) ?? [])
+      .filter((s) => arrivesInTime(s.arrivalDay))
       .reduce((sum, s) => sum + s.quantity, 0);
 
-    const pendingRedistributionInbound = proposals
-      .filter(
-        (p) =>
-          p.toFacilityId === f.facilityId &&
-          p.medicineId === med.id &&
-          arrivesInTime(dataset.currentSimDay + p.transitDays),
-      )
+    const pendingRedistributionInbound = (proposalsByKey.get(key) ?? [])
+      .filter((p) => arrivesInTime(dataset.currentSimDay + p.transitDays))
       .reduce((sum, p) => sum + p.quantity, 0);
 
-    const scheduledPoInbound = scheduledOrders
-      .filter(
-        (po) =>
-          po.facilityId === f.facilityId &&
-          po.medicineId === med.id &&
-          arrivesInTime(po.arrivalDay),
-      )
+    const scheduledPoInbound = (ordersByKey.get(key) ?? [])
+      .filter((po) => arrivesInTime(po.arrivalDay))
       .reduce((sum, po) => sum + po.quantity, 0);
 
     const netPosition = Number(

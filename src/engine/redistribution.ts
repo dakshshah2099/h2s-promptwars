@@ -26,25 +26,43 @@ export function generateTransferProposals(
   const rejectedSet = new Set(rejectedPairs);
   const proposals: TransferProposal[] = [];
 
+  const onHandByFac = new Map<string, number>();
+  for (const b of dataset.batches) {
+    onHandByFac.set(b.facilityId, (onHandByFac.get(b.facilityId) ?? 0) + b.quantity);
+  }
+  const inboundByFac = new Map<string, number>();
+  const inboundByFacMed = new Map<string, number>();
+  for (const s of inTransit) {
+    inboundByFac.set(s.toFacilityId, (inboundByFac.get(s.toFacilityId) ?? 0) + s.quantity);
+    const fmKey = `${s.toFacilityId}::${s.medicineId}`;
+    inboundByFacMed.set(fmKey, (inboundByFacMed.get(fmKey) ?? 0) + s.quantity);
+  }
+  const routeMap = new Map<string, (typeof dataset.routes)[number]>();
+  for (const r of dataset.routes) {
+    if (!r.disrupted) {
+      routeMap.set(`${r.fromFacilityId}::${r.toFacilityId}`, r);
+    }
+  }
+  const forecastsByMed = new Map<string, FacilityMedicineForecast[]>();
+  for (const f of forecasts) {
+    const list = forecastsByMed.get(f.medicineId);
+    if (list) list.push(f);
+    else forecastsByMed.set(f.medicineId, [f]);
+  }
+
   const facilityHeadroom = new Map<string, number>();
   for (const fac of dataset.facilities) {
-    const onHand = dataset.batches
-      .filter((b) => b.facilityId === fac.id)
-      .reduce((sum, b) => sum + b.quantity, 0);
-    const inbound = inTransit
-      .filter((s) => s.toFacilityId === fac.id)
-      .reduce((sum, s) => sum + s.quantity, 0);
+    const onHand = onHandByFac.get(fac.id) ?? 0;
+    const inbound = inboundByFac.get(fac.id) ?? 0;
     facilityHeadroom.set(fac.id, Math.max(0, fac.maxStorageUnits - onHand - inbound));
   }
 
   for (const med of dataset.medicines) {
-    const medForecasts = forecasts.filter((f) => f.medicineId === med.id);
+    const medForecasts = forecastsByMed.get(med.id) ?? [];
 
     const recipients = medForecasts
       .map((f) => {
-        const inboundQty = inTransit
-          .filter((s) => s.toFacilityId === f.facilityId && s.medicineId === med.id)
-          .reduce((sum, s) => sum + s.quantity, 0);
+        const inboundQty = inboundByFacMed.get(`${f.facilityId}::${med.id}`) ?? 0;
         const effectiveStock = f.usableStock + inboundQty;
         const effectiveDays = Number((effectiveStock / Math.max(0.1, f.avgDailyDemand)).toFixed(1));
         const deficitUnits = Math.max(
@@ -107,12 +125,7 @@ export function generateTransferProposals(
           const pairKey = `${donor.forecast.facilityId}::${rec.forecast.facilityId}::${med.id}`;
           if (rejectedSet.has(pairKey)) continue;
 
-          const route = dataset.routes.find(
-            (r) =>
-              !r.disrupted &&
-              r.fromFacilityId === donor.forecast.facilityId &&
-              r.toFacilityId === rec.forecast.facilityId,
-          );
+          const route = routeMap.get(`${donor.forecast.facilityId}::${rec.forecast.facilityId}`);
           if (!route) continue;
 
           const donorFac = facilityMap.get(donor.forecast.facilityId);
@@ -213,8 +226,12 @@ export function generateTransferProposals(
         }
 
         if (candidates.length === 0) break;
-        candidates.sort((a, b) => b.proposal.score - a.proposal.score);
-        const best = candidates[0]!;
+        let best = candidates[0]!;
+        for (let i = 1; i < candidates.length; i++) {
+          if (candidates[i]!.proposal.score > best.proposal.score) {
+            best = candidates[i]!;
+          }
+        }
         proposals.push(best.proposal);
         batchLegCounts.set(best.batchKey, (batchLegCounts.get(best.batchKey) ?? 0) + 1);
         const donor = donorPools[best.donorIdx]!;

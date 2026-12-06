@@ -70,8 +70,17 @@ export function fitDampedHolt(history: number[]): HoltFit {
     trendPct,
     trendDirection,
     demandStdDev,
-    forecastCurve: (horizonDays: number) =>
-      Array.from({ length: horizonDays }, (_, idx) => forecastAt(idx + 1)),
+    forecastCurve: (horizonDays: number) => {
+      const out = new Array<number>(horizonDays);
+      let dampedSum = 0;
+      let p = phi;
+      for (let h = 0; h < horizonDays; h++) {
+        dampedSum += p;
+        p *= phi;
+        out[h] = Math.max(0.1, level + trend * dampedSum);
+      }
+      return out;
+    },
   };
 }
 
@@ -107,6 +116,8 @@ export function simulateFefoDepletion(
   let stockedOut = onHandStock === 0;
   let atRiskStock = 0;
 
+  let totalRemaining = onHandStock;
+
   for (let h = 1; h <= horizonDays; h++) {
     const simDay = currentSimDay + h;
 
@@ -116,12 +127,13 @@ export function simulateFefoDepletion(
         const spoiled = Number(b.remaining.toFixed(2));
         atRiskStock += spoiled;
         batchAtRiskMap.set(b.id, (batchAtRiskMap.get(b.id) ?? 0) + spoiled);
+        totalRemaining -= b.remaining;
         b.remaining = 0;
       }
     }
 
     const dailyDemand = curve[h - 1] ?? holt.avgDailyDemand;
-    const totalBefore = active.reduce((s, b) => s + b.remaining, 0);
+    const totalBefore = totalRemaining;
 
     if (!stockedOut && totalBefore <= 0) {
       daysOfSupply = h - 1;
@@ -134,10 +146,11 @@ export function simulateFefoDepletion(
       if (b.remaining <= 0) continue;
       const take = Math.min(b.remaining, need);
       b.remaining -= take;
+      totalRemaining -= take;
       need -= take;
     }
 
-    const totalAfter = active.reduce((s, b) => s + b.remaining, 0);
+    const totalAfter = totalRemaining;
     if (!stockedOut && totalAfter <= 0.0001) {
       const fraction = totalBefore > 0 ? Math.min(1, totalBefore / dailyDemand) : 0;
       daysOfSupply = Number((h - 1 + fraction).toFixed(1));

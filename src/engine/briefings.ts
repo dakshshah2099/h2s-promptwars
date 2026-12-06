@@ -90,22 +90,49 @@ export function buildCoreBriefings(
   });
 }
 
+let cachedIntelInput: {
+  dataset: NetworkDataset;
+  inTransit: InTransitShipment[];
+  rejectedPairs: string[];
+  scheduledOrders: ScheduledPurchaseOrder[];
+  snapshot: IntelligenceSnapshot;
+} | null = null;
+
 export function analyzeCoreIntelligence(
   dataset: NetworkDataset,
   inTransit: InTransitShipment[] = [],
   rejectedPairs: string[] = [],
   scheduledOrders: ScheduledPurchaseOrder[] = [],
 ): IntelligenceSnapshot {
+  if (
+    cachedIntelInput &&
+    cachedIntelInput.dataset === dataset &&
+    cachedIntelInput.inTransit === inTransit &&
+    cachedIntelInput.rejectedPairs === rejectedPairs &&
+    cachedIntelInput.scheduledOrders === scheduledOrders
+  ) {
+    return cachedIntelInput.snapshot;
+  }
+
+  const batchesByKey = new Map<string, typeof dataset.batches>();
+  for (const b of dataset.batches) {
+    const key = `${b.facilityId}::${b.medicineId}`;
+    const list = batchesByKey.get(key);
+    if (list) list.push(b);
+    else batchesByKey.set(key, [b]);
+  }
+  const consumptionByKey = new Map<string, (typeof dataset.consumption)[number]>();
+  for (const c of dataset.consumption) {
+    consumptionByKey.set(`${c.facilityId}::${c.medicineId}`, c);
+  }
+
   const forecasts: FacilityMedicineForecast[] = [];
 
   for (const facility of dataset.facilities) {
     for (const medicine of dataset.medicines) {
-      const batches = dataset.batches.filter(
-        (b) => b.facilityId === facility.id && b.medicineId === medicine.id,
-      );
-      const record = dataset.consumption.find(
-        (c) => c.facilityId === facility.id && c.medicineId === medicine.id,
-      );
+      const key = `${facility.id}::${medicine.id}`;
+      const batches = batchesByKey.get(key) ?? [];
+      const record = consumptionByKey.get(key);
       if (!batches.some((b) => b.quantity > 0) && !record) continue;
       forecasts.push(
         forecastFacilityMedicine(
@@ -130,7 +157,7 @@ export function analyzeCoreIntelligence(
   );
   const briefings = buildCoreBriefings(forecasts, expiryRisks, proposals, procurement);
 
-  return {
+  const snapshot: IntelligenceSnapshot = {
     currentSimDay: dataset.currentSimDay,
     forecasts,
     expiryRisks,
@@ -148,4 +175,6 @@ export function analyzeCoreIntelligence(
       potentialRescueUnits: proposals.reduce((sum, p) => sum + p.wasteUnitsRescued, 0),
     },
   };
+  cachedIntelInput = { dataset, inTransit, rejectedPairs, scheduledOrders, snapshot };
+  return snapshot;
 }
