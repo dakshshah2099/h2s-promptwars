@@ -233,7 +233,7 @@ function stripJsonFences(raw: string): string {
 export class AiRouterService {
   constructor(
     private readonly env: AppEnv,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
   ) {}
 
   get isConfigured(): boolean {
@@ -250,7 +250,8 @@ export class AiRouterService {
     const timer = setTimeout(() => controller.abort(), this.env.AI_TIMEOUT_MS);
 
     try {
-      const res = await this.fetchImpl(`${base}/chat/completions`, {
+      const doFetch = this.fetchImpl;
+      const res = await doFetch(`${base}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -563,7 +564,8 @@ export class AiRouterService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.env.AI_TIMEOUT_MS);
     try {
-      const res = await this.fetchImpl(`${base}/audio/transcriptions`, {
+      const doFetch = this.fetchImpl;
+      const res = await doFetch(`${base}/audio/transcriptions`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.env.LLM_API_KEY}`,
@@ -610,7 +612,8 @@ export class AiRouterService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.env.AI_TIMEOUT_MS);
     try {
-      const res = await this.fetchImpl(`${base}/audio/speech`, {
+      const doFetch = this.fetchImpl;
+      const res = await doFetch(`${base}/audio/speech`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
