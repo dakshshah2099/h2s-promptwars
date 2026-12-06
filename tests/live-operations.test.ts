@@ -181,12 +181,63 @@ describe('Live Operations: Dispensing, Receiving, ERP Sync & Facility RBAC', () 
     expect(syncBody.syncedBatches).toBe(1);
     expect(webhookMock).toHaveBeenCalledTimes(1);
 
-    // User management RBAC
+    // User management RBAC: OFFICER can view & approve pending users, PHARMACIST is forbidden
+    const pharmCookie = await loginAs(app, 'PHARMACIST');
     const officerCookie = await loginAs(app, 'OFFICER');
     const dirCookie = await loginAs(app, 'DIRECTOR');
 
-    const forbiddenUsers = await app.request('/api/users', { headers: { Cookie: officerCookie } });
+    const forbiddenUsers = await app.request('/api/users', { headers: { Cookie: pharmCookie } });
     expect(forbiddenUsers.status).toBe(403);
+
+    // Self-registration creates a PENDING user that cannot log in until approved
+    const regRes = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'pending-pharm@medpulse.org',
+        name: 'Pending Pharm',
+        password: 'password123',
+        facilityId: 'fac-a',
+      }),
+    });
+    expect(regRes.status).toBe(202);
+
+    const blockedLogin = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'pending-pharm@medpulse.org', password: 'password123' }),
+    });
+    expect(blockedLogin.status).toBe(403);
+
+    const listAsOfficer = await app.request('/api/users', { headers: { Cookie: officerCookie } });
+    expect(listAsOfficer.status).toBe(200);
+    const listBody = (await listAsOfficer.json()) as {
+      users: Array<{ id: string; email: string; status: string }>;
+    };
+    const pendingUser = listBody.users.find((u) => u.email === 'pending-pharm@medpulse.org')!;
+    expect(pendingUser.status).toBe('PENDING');
+
+    // Officer cannot promote to DIRECTOR, but can approve as PHARMACIST
+    const officerPromoteDir = await app.request(`/api/users/${pendingUser.id}/approve`, {
+      method: 'POST',
+      headers: { Cookie: officerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'DIRECTOR' }),
+    });
+    expect(officerPromoteDir.status).toBe(403);
+
+    const officerApprove = await app.request(`/api/users/${pendingUser.id}/approve`, {
+      method: 'POST',
+      headers: { Cookie: officerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'PHARMACIST' }),
+    });
+    expect(officerApprove.status).toBe(200);
+
+    const nowAllowedLogin = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'pending-pharm@medpulse.org', password: 'password123' }),
+    });
+    expect(nowAllowedLogin.status).toBe(200);
 
     const addUser = await app.request('/api/users', {
       method: 'POST',

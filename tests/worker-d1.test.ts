@@ -56,7 +56,7 @@ describe('Cloudflare Worker + D1 adapter', () => {
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; schemaVersion: number };
     expect(health.status).toBe('ok');
-    expect(health.schemaVersion).toBe(6);
+    expect(health.schemaVersion).toBe(7);
 
     const loginRes = await worker.fetch(
       new Request('https://medpulse.example/api/auth/demo-login', {
@@ -81,6 +81,6 @@ describe('Cloudflare Worker + D1 adapter', () => {
     expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as { status: string; schemaVersion: number };
     expect(health.status).toBe('ok');
-    expect(health.schemaVersion).toBe(6);
+    expect(health.schemaVersion).toBe(7);
   });
 });
