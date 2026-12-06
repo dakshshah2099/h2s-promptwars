@@ -9,7 +9,7 @@ import type {
   ScheduledPurchaseOrder,
 } from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 export interface StoreState {
   schemaVersion: number;
@@ -56,7 +56,8 @@ export const SCHEMA_STATEMENTS = [
   name TEXT NOT NULL,
   role TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  facility_id TEXT
+  facility_id TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE'
 )`,
   `CREATE TABLE IF NOT EXISTS audit_log (
   id TEXT PRIMARY KEY,

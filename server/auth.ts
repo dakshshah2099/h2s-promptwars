@@ -6,6 +6,8 @@ import type { AppEnv } from './env.js';
 
 export const SESSION_COOKIE_NAME = 'medpulse_session';
 
+export type UserStatus = 'ACTIVE' | 'PENDING';
+
 export interface StoredUser {
   id: string;
   email: string;
@@ -13,6 +15,7 @@ export interface StoredUser {
   role: OperatorRole;
   passwordHash: string;
   facilityId?: string;
+  status?: UserStatus;
 }
 
 export interface SessionUser {

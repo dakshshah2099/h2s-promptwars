@@ -150,6 +150,99 @@ const upsertUserSchema = z.object({
   password: z.string().min(6).optional(),
 });
 
+const registerSchema = z.object({
+  email: z.string().email(),
+  name: z.string().min(1).max(80),
+  password: z.string().min(6).optional(),
+  facilityId: z.string().optional(),
+});
+
+const approveUserSchema = z.object({
+  role: z.enum(['DIRECTOR', 'OFFICER', 'PHARMACIST']).optional(),
+  facilityId: z.string().optional(),
+});
+
+function isBootstrapAdmin(email: string, env: AppEnv): boolean {
+  const norm = email.trim().toLowerCase();
+  const dirs = env.PROD_DIRECTOR_EMAILS.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const offs = env.PROD_OFFICER_EMAILS.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return dirs.includes(norm) || offs.includes(norm);
+}
+
+async function resolveOrGateUser(
+  store: Store,
+  env: AppEnv,
+  identity: { email: string; name?: string },
+): Promise<{ allowed: boolean; sessionUser?: SessionUser }> {
+  const state = await store.getState();
+  const emailLower = identity.email.trim().toLowerCase();
+  const existing = state.users.find((u) => u.email.toLowerCase() === emailLower);
+
+  if (existing) {
+    if (existing.status === 'PENDING') {
+      return { allowed: false };
+    }
+    return {
+      allowed: true,
+      sessionUser: {
+        id: existing.id,
+        email: existing.email,
+        name: existing.name,
+        role: existing.role,
+        ...(existing.facilityId ? { facilityId: existing.facilityId } : {}),
+      },
+    };
+  }
+
+  if (isBootstrapAdmin(emailLower, env)) {
+    const role = resolveProdRole(emailLower, env);
+    const newUser: StoredUser = {
+      id: `usr-${crypto.createHash('sha256').update(emailLower).digest('hex').slice(0, 10)}`,
+      email: emailLower,
+      name: identity.name ?? emailLower.split('@')[0] ?? 'Operator',
+      role,
+      passwordHash: hashPassword(crypto.randomUUID()),
+      status: 'ACTIVE',
+    };
+    await store.setState({
+      ...state,
+      users: [...state.users, newUser],
+    });
+    return {
+      allowed: true,
+      sessionUser: {
+        id: newUser.id,
+        email: newUser.email,
+        name: newUser.name,
+        role: newUser.role,
+      },
+    };
+  }
+
+  const pendingUser: StoredUser = {
+    id: `usr-${crypto.createHash('sha256').update(emailLower).digest('hex').slice(0, 10)}`,
+    email: emailLower,
+    name: identity.name ?? emailLower.split('@')[0] ?? 'Applicant',
+    role: env.PROD_DEFAULT_ROLE,
+    passwordHash: hashPassword(crypto.randomUUID()),
+    status: 'PENDING',
+  };
+  const nextAudit = appendAuditEntry(
+    state.auditLog,
+    state.currentSimDay,
+    { id: pendingUser.id, email: pendingUser.email, name: pendingUser.name, role: pendingUser.role },
+    'USER_UPDATED',
+    pendingUser.id,
+    `Registration requested by ${emailLower}; awaiting Director/Officer approval`,
+  );
+  await store.setState({
+    ...state,
+    users: [...state.users, pendingUser],
+    auditLog: nextAudit,
+  });
+  return { allowed: false };
+}
+
 function hasFacilityAccess(actor: SessionUser, facilityId: string): boolean {
   if (actor.role !== 'PHARMACIST' || !actor.facilityId) return true;
   return actor.facilityId === facilityId;
@@ -235,6 +328,15 @@ export function createApp(
     if (!userRecord || !verifyPassword(parsed.data.password, userRecord.passwordHash)) {
       return c.json({ error: 'Invalid email or password' }, 401);
     }
+    if (userRecord.status === 'PENDING') {
+      return c.json(
+        {
+          error: 'Your account is awaiting approval by a Director or Officer.',
+          status: 'PENDING_APPROVAL',
+        },
+        403,
+      );
+    }
 
     const sessionUser: SessionUser = {
       id: userRecord.id,
@@ -303,8 +405,74 @@ export function createApp(
     if (!result.ok) {
       return c.json({ error: result.error }, result.status);
     }
-    setSessionCookie(c, result.user, env);
-    return c.json({ user: result.user });
+    const gate = await resolveOrGateUser(store, env, {
+      email: result.user.email,
+      name: result.user.name,
+    });
+    if (!gate.allowed || !gate.sessionUser) {
+      return c.json(
+        {
+          error: 'Registration submitted. Please wait for a Director or Officer to approve your account.',
+          status: 'PENDING_APPROVAL',
+        },
+        403,
+      );
+    }
+    setSessionCookie(c, gate.sessionUser, env);
+    return c.json({ user: gate.sessionUser });
+  });
+
+  app.post('/api/auth/register', async (c) => {
+    const parsed = registerSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Valid email and name are required' }, 400);
+    }
+    const state = await store.getState();
+    const emailLower = parsed.data.email.trim().toLowerCase();
+    const existing = state.users.find((u) => u.email.toLowerCase() === emailLower);
+    if (existing) {
+      if (existing.status === 'PENDING') {
+        return c.json(
+          {
+            status: 'PENDING_APPROVAL',
+            message: 'Your registration is already pending approval by a Director or Officer.',
+          },
+          202,
+        );
+      }
+      return c.json({ error: 'Account is already registered and active.' }, 409);
+    }
+
+    const pendingUser: StoredUser = {
+      id: `user-${crypto.randomUUID().slice(0, 8)}`,
+      email: emailLower,
+      name: parsed.data.name.trim(),
+      role: env.PROD_DEFAULT_ROLE,
+      passwordHash: hashPassword(parsed.data.password ?? crypto.randomUUID()),
+      ...(parsed.data.facilityId ? { facilityId: parsed.data.facilityId } : {}),
+      status: 'PENDING',
+    };
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      state.currentSimDay,
+      { id: pendingUser.id, email: pendingUser.email, name: pendingUser.name, role: pendingUser.role },
+      'USER_UPDATED',
+      pendingUser.id,
+      `Registration requested by ${emailLower}; awaiting Director/Officer approval`,
+    );
+    await store.setState({
+      ...state,
+      users: [...state.users, pendingUser],
+      auditLog: nextAudit,
+    });
+
+    return c.json(
+      {
+        status: 'PENDING_APPROVAL',
+        message: 'Registration submitted. Please wait for a Director or Officer to approve your account.',
+      },
+      202,
+    );
   });
 
   app.get('/api/auth/google/start', (c) => {
@@ -343,13 +511,16 @@ export function createApp(
     }
 
     const profile = await exchangeGoogleCode(env, code, prodDeps.fetchImpl);
-    const sessionUser: SessionUser = {
-      id: `usr-${crypto.createHash('sha256').update(profile.email).digest('hex').slice(0, 10)}`,
+    const gate = await resolveOrGateUser(store, env, {
       email: profile.email,
       name: profile.name,
-      role: resolveProdRole(profile.email, env),
-    };
-    setSessionCookie(c, sessionUser, env);
+    });
+    if (!gate.allowed || !gate.sessionUser) {
+      const targetUrl = new URL(env.APP_URL);
+      targetUrl.searchParams.set('authError', 'pending_approval');
+      return c.redirect(targetUrl.toString());
+    }
+    setSessionCookie(c, gate.sessionUser, env);
     return c.redirect(env.APP_URL);
   });
 
@@ -1194,8 +1365,8 @@ export function createApp(
     });
   });
 
-  // Phase 2: Production User & Facility Management (DIRECTOR only)
-  app.get('/api/users', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
+  // Phase 2: Production User & Facility Management (DIRECTOR & OFFICER for approvals; DIRECTOR for edits)
+  app.get('/api/users', requireAuth(env), requireRole(['DIRECTOR', 'OFFICER']), async (c) => {
     const state = await store.getState();
     return c.json({
       users: state.users.map((u) => ({
@@ -1204,9 +1375,107 @@ export function createApp(
         name: u.name,
         role: u.role,
         facilityId: u.facilityId ?? null,
+        status: u.status ?? 'ACTIVE',
       })),
     });
   });
+
+  app.post(
+    '/api/users/:id/approve',
+    requireAuth(env),
+    requireRole(['DIRECTOR', 'OFFICER']),
+    async (c) => {
+      const userId = c.req.param('id');
+      const parsed = approveUserSchema.safeParse(await c.req.json().catch(() => ({})));
+      if (!parsed.success) {
+        return c.json({ error: 'Invalid approval payload' }, 400);
+      }
+      const actor = c.get('user');
+      if (parsed.data.role === 'DIRECTOR' && actor.role !== 'DIRECTOR') {
+        return c.json({ error: 'Only a DIRECTOR can assign the DIRECTOR role' }, 403);
+      }
+
+      const state = await store.getState();
+      const target = state.users.find((u) => u.id === userId);
+      if (!target) {
+        return c.json({ error: 'User not found' }, 404);
+      }
+
+      const assignedRole = parsed.data.role ?? target.role;
+      const nextUsers = state.users.map((u) =>
+        u.id === userId
+          ? {
+              ...u,
+              status: 'ACTIVE' as const,
+              role: assignedRole,
+              facilityId:
+                parsed.data.facilityId !== undefined
+                  ? parsed.data.facilityId || undefined
+                  : u.facilityId,
+            }
+          : u,
+      );
+      const nextAudit = appendAuditEntry(
+        state.auditLog,
+        state.currentSimDay,
+        actor,
+        'USER_UPDATED',
+        userId,
+        `Approved operator ${target.email} as ${assignedRole}`,
+      );
+      await store.setState({
+        ...state,
+        users: nextUsers,
+        auditLog: nextAudit,
+      });
+
+      const updated = await store.getState();
+      return c.json({
+        users: updated.users.map((u) => ({
+          id: u.id,
+          email: u.email,
+          name: u.name,
+          role: u.role,
+          facilityId: u.facilityId ?? null,
+          status: u.status ?? 'ACTIVE',
+        })),
+      });
+    },
+  );
+
+  app.post(
+    '/api/users/:id/reject',
+    requireAuth(env),
+    requireRole(['DIRECTOR', 'OFFICER']),
+    async (c) => {
+      const userId = c.req.param('id');
+      const actor = c.get('user');
+      const state = await store.getState();
+      const target = state.users.find((u) => u.id === userId);
+      if (!target) {
+        return c.json({ error: 'User not found' }, 404);
+      }
+      if (target.status !== 'PENDING') {
+        return c.json({ error: 'Only pending registrations can be rejected here' }, 400);
+      }
+
+      const nextAudit = appendAuditEntry(
+        state.auditLog,
+        state.currentSimDay,
+        actor,
+        'USER_UPDATED',
+        userId,
+        `Rejected pending registration for ${target.email}`,
+      );
+      await store.setState({
+        ...state,
+        users: state.users.filter((u) => u.id !== userId),
+        auditLog: nextAudit,
+      });
+
+      return c.json({ rejected: true });
+    },
+  );
 
   app.post('/api/users', requireAuth(env), requireRole(['DIRECTOR']), async (c) => {
     const parsed = upsertUserSchema.safeParse(await c.req.json().catch(() => null));
@@ -1229,6 +1498,7 @@ export function createApp(
               ...u,
               name: parsed.data.name,
               role: parsed.data.role,
+              status: 'ACTIVE',
               facilityId: parsed.data.facilityId || undefined,
               ...(parsed.data.password ? { passwordHash: hashPassword(parsed.data.password) } : {}),
             }
@@ -1243,6 +1513,7 @@ export function createApp(
         role: parsed.data.role,
         passwordHash: hashPassword(parsed.data.password ?? crypto.randomUUID()),
         ...(parsed.data.facilityId ? { facilityId: parsed.data.facilityId } : {}),
+        status: 'ACTIVE',
       };
       nextUsers = [...state.users, newUser];
     }
@@ -1270,6 +1541,7 @@ export function createApp(
         name: u.name,
         role: u.role,
         facilityId: u.facilityId ?? null,
+        status: u.status ?? 'ACTIVE',
       })),
     });
   });

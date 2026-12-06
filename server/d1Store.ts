@@ -6,7 +6,7 @@ import {
   type Store,
   type StoreState,
 } from './storeSchema.js';
-import type { StoredUser } from './auth.js';
+import type { StoredUser, UserStatus } from './auth.js';
 import type {
   AuditLogEntry,
   InTransitShipment,
@@ -41,7 +41,7 @@ async function readStateFromD1(db: D1Database): Promise<StoreState | null> {
   if (!row) return null;
 
   const usersResult = await db
-    .prepare('SELECT id, email, name, role, password_hash, facility_id FROM users')
+    .prepare('SELECT id, email, name, role, password_hash, facility_id, status FROM users')
     .all<Record<string, unknown>>();
   const users: StoredUser[] = usersResult.results.map((u) => ({
     id: String(u.id),
@@ -50,6 +50,7 @@ async function readStateFromD1(db: D1Database): Promise<StoreState | null> {
     role: String(u.role) as OperatorRole,
     passwordHash: String(u.password_hash),
     ...(u.facility_id ? { facilityId: String(u.facility_id) } : {}),
+    status: (u.status ? String(u.status) : 'ACTIVE') as UserStatus,
   }));
 
   const auditResult = await db
@@ -103,8 +104,18 @@ async function writeStateToD1(db: D1Database, state: StoreState): Promise<void> 
     db.prepare('DELETE FROM users'),
     ...state.users.map((u) =>
       db
-        .prepare('INSERT INTO users (id, email, name, role, password_hash, facility_id) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(u.id, u.email, u.name, u.role, u.passwordHash, u.facilityId ?? null),
+        .prepare(
+          'INSERT INTO users (id, email, name, role, password_hash, facility_id, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .bind(
+          u.id,
+          u.email,
+          u.name,
+          u.role,
+          u.passwordHash,
+          u.facilityId ?? null,
+          u.status ?? 'ACTIVE',
+        ),
     ),
     db.prepare('DELETE FROM audit_log'),
     ...state.auditLog.map((entry, idx) =>
@@ -156,6 +167,11 @@ export function createD1Store(db: D1Database, env: AppEnv): Store {
         ]);
         try {
           await db.prepare('ALTER TABLE users ADD COLUMN facility_id TEXT').run();
+        } catch {
+          // Column already exists
+        }
+        try {
+          await db.prepare("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'").run();
         } catch {
           // Column already exists
         }

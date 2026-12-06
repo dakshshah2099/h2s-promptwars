@@ -6,6 +6,7 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 import type { AppEnv } from './env.js';
+import type { UserStatus } from './auth.js';
 import {
   CURRENT_SCHEMA_VERSION,
   SCHEMA_DDL,
@@ -38,7 +39,7 @@ function readStateFromDb(db: DatabaseSyncType): StoreState | null {
   if (!row) return null;
 
   const users = db
-    .prepare('SELECT id, email, name, role, password_hash, facility_id FROM users')
+    .prepare('SELECT id, email, name, role, password_hash, facility_id, status FROM users')
     .all()
     .map((u) => ({
       id: String(u.id),
@@ -47,6 +48,7 @@ function readStateFromDb(db: DatabaseSyncType): StoreState | null {
       role: String(u.role) as OperatorRole,
       passwordHash: String(u.password_hash),
       ...(u.facility_id ? { facilityId: String(u.facility_id) } : {}),
+      status: (u.status ? String(u.status) : 'ACTIVE') as UserStatus,
     }));
 
   const auditLog = db
@@ -106,10 +108,18 @@ function writeStateToDb(db: DatabaseSyncType, state: StoreState): void {
 
     db.exec('DELETE FROM users');
     const insertUser = db.prepare(
-      'INSERT INTO users (id, email, name, role, password_hash, facility_id) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO users (id, email, name, role, password_hash, facility_id, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
     );
     for (const u of state.users) {
-      insertUser.run(u.id, u.email, u.name, u.role, u.passwordHash, u.facilityId ?? null);
+      insertUser.run(
+        u.id,
+        u.email,
+        u.name,
+        u.role,
+        u.passwordHash,
+        u.facilityId ?? null,
+        u.status ?? 'ACTIVE',
+      );
     }
 
     db.exec('DELETE FROM audit_log');
@@ -170,6 +180,11 @@ export function initStore(env: AppEnv): SyncStore {
       db.exec(SCHEMA_DDL);
       try {
         db.exec('ALTER TABLE users ADD COLUMN facility_id TEXT;');
+      } catch {
+        // Column already exists on fresh or migrated tables
+      }
+      try {
+        db.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE';");
       } catch {
         // Column already exists on fresh or migrated tables
       }
