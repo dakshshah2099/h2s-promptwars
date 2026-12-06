@@ -71,10 +71,21 @@ export interface MemoResponse {
 
 const copilotJsonSchema = z.object({
   answer: z.string().min(1),
-  citedFacilities: z.array(z.string()).default([]),
-  citedBatches: z.array(z.string()).default([]),
-  suggestedAction: z.string().default('Review Redistribution tab to act on top proposals.'),
-  command: copilotCommandSchema.optional().default({ type: 'NONE' }),
+  citedFacilities: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  citedBatches: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  suggestedAction: z
+    .string()
+    .nullish()
+    .transform((v) => v || 'Review Redistribution tab to act on top proposals.'),
+  command: copilotCommandSchema
+    .nullish()
+    .transform((v) => v ?? ({ type: 'NONE' } as const)),
 });
 
 const enrichJsonSchema = z.object({
@@ -87,7 +98,8 @@ const enrichJsonSchema = z.object({
         counterfactual: z.string().min(1),
       }),
     )
-    .default([]),
+    .nullish()
+    .transform((v) => v ?? []),
   proposalNotes: z
     .array(
       z.object({
@@ -95,7 +107,8 @@ const enrichJsonSchema = z.object({
         narrative: z.string().min(1),
       }),
     )
-    .default([]),
+    .nullish()
+    .transform((v) => v ?? []),
 });
 
 interface ChatMessage {
@@ -204,11 +217,17 @@ export function sanitizeHumanText(
 }
 
 function stripJsonFences(raw: string): string {
-  return raw
+  const cleaned = raw
     .trim()
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/\s*```$/, '');
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return cleaned.slice(firstBrace, lastBrace + 1);
+  }
+  return cleaned;
 }
 
 export class AiRouterService {
@@ -321,8 +340,8 @@ export class AiRouterService {
           modelUsed,
           mode: 'LIVE',
         };
-      } catch {
-        // Fall through to deterministic grounded answer
+      } catch (err) {
+        console.warn('[AiRouter] askSupplyCopilot fallback:', err instanceof Error ? err.message : err);
       }
     }
 
@@ -412,16 +431,17 @@ export class AiRouterService {
     if (this.isConfigured) {
       try {
         const context = buildCompactContext(snapshot);
+        const targetBriefings = snapshot.briefings.slice(0, 8);
         const { content, modelUsed } = await this.callWithFailover(
           [
             {
               role: 'system',
               content:
-                'You are MedPulse AI Decision Intelligence. Rewrite each briefing rootCause, recommendedAction, and counterfactual and each proposal narrative into crisp, plain-English clinical supply-chain prose using ONLY supplied numbers. NEVER include internal system IDs (prop-*, po-rec-*, fac-*, med-*, brief-*) in any text field; use facility names, medicine names, and batch codes. Return JSON: {"briefings":[{"id":string,"rootCause":string,"recommendedAction":string,"counterfactual":string}],"proposalNotes":[{"proposalId":string,"narrative":string}]}.',
+                'You are MedPulse AI Decision Intelligence. Rewrite each briefing rootCause, recommendedAction, and counterfactual and top proposal narratives into crisp, plain-English clinical supply-chain prose using ONLY supplied numbers. NEVER include internal system IDs (prop-*, po-rec-*, fac-*, med-*, brief-*) in any text field; use facility names, medicine names, and batch codes. Return JSON: {"briefings":[{"id":string,"rootCause":string,"recommendedAction":string,"counterfactual":string}],"proposalNotes":[{"proposalId":string,"narrative":string}]}.',
             },
             {
               role: 'user',
-              content: `Snapshot:\n${context}\n\nBriefing IDs: ${snapshot.briefings.map((b) => b.id).join(', ')}`,
+              content: `Snapshot:\n${context}\n\nBriefing IDs to enrich: ${targetBriefings.map((b) => b.id).join(', ')}`,
             },
           ],
           true,
@@ -448,8 +468,8 @@ export class AiRouterService {
           modelUsed,
           mode: 'LIVE',
         };
-      } catch {
-        // Fall through to deterministic briefings
+      } catch (err) {
+        console.warn('[AiRouter] enrichIntelligenceWithAi fallback:', err instanceof Error ? err.message : err);
       }
     }
 
@@ -497,8 +517,8 @@ export class AiRouterService {
           modelUsed,
           mode: 'LIVE',
         };
-      } catch {
-        // Fall through to deterministic memo
+      } catch (err) {
+        console.warn('[AiRouter] draftExecutiveMemo fallback:', err instanceof Error ? err.message : err);
       }
     }
 
