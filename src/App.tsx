@@ -8,7 +8,6 @@ import {
   Keyboard,
   LayoutGrid,
   LogOut,
-  Menu,
   PackagePlus,
   PackageSearch,
   PanelLeftClose,
@@ -78,7 +77,6 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [selectedChartKey, setSelectedChartKey] = useState('fac-a::ALL');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const shockDialogRef = useRef<HTMLDialogElement>(null);
   const importDialogRef = useRef<HTMLDialogElement>(null);
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
@@ -151,7 +149,6 @@ export function App() {
       }
 
       if (e.key === 'Escape') {
-        setMobileNavOpen(false);
         return;
       }
       if (e.key === '[') {
@@ -162,7 +159,6 @@ export function App() {
       if (e.key === '/') {
         e.preventDefault();
         setActiveTab('overview');
-        setMobileNavOpen(false);
         requestAnimationFrame(() => {
           const input = document.querySelector<HTMLInputElement>(
             'input[aria-label="Ask AI Supply Copilot"]',
@@ -174,7 +170,6 @@ export function App() {
       if (e.key === 'v' || e.key === 'V') {
         e.preventDefault();
         setActiveTab('overview');
-        setMobileNavOpen(false);
         requestAnimationFrame(() => {
           window.dispatchEvent(new CustomEvent('medpulse:toggle-voice'));
         });
@@ -193,7 +188,6 @@ export function App() {
       if (idx >= 0 && idx < tabOrder.length) {
         e.preventDefault();
         setActiveTab(tabOrder[idx]!);
-        setMobileNavOpen(false);
       }
     }
 
@@ -397,43 +391,23 @@ export function App() {
 
   function selectTab(tabId: ActiveTab) {
     setActiveTab(tabId);
-    setMobileNavOpen(false);
   }
 
   return (
     <div className="min-h-dvh flex bg-[#FBFBF9] text-[#1C1917]">
-      {/* Mobile drawer backdrop */}
-      {mobileNavOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-[#1C1917]/40 md:hidden"
-          onClick={() => setMobileNavOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Collapsible Sidebar (Desktop fixed/sticky + Mobile slide-over) */}
+      {/* Collapsible Sidebar (Desktop only; mobile uses bottom navigation bar) */}
       <aside
         aria-label="Primary sidebar"
-        className={`sidebar-transition fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#D4CBBC] bg-white md:sticky md:top-0 md:h-dvh ${
-          mobileNavOpen
-            ? 'translate-x-0 w-64 shadow-xl visible'
-            : '-translate-x-full invisible md:visible md:translate-x-0'
-        } ${sidebarCollapsed ? 'md:w-[72px]' : 'md:w-64'}`}
+        className={`sidebar-transition hidden md:sticky md:top-0 md:flex md:h-dvh flex-col border-r border-[#D4CBBC] bg-white ${
+          sidebarCollapsed ? 'md:w-[72px]' : 'md:w-64'
+        }`}
       >
         <div
           className={`flex h-16 shrink-0 items-center border-b border-[#D4CBBC] px-3.5 ${
-            sidebarCollapsed ? 'justify-between md:justify-center' : 'justify-between'
+            sidebarCollapsed ? 'justify-center' : 'justify-between'
           }`}
         >
-          <BrandLogo compact={sidebarCollapsed && !mobileNavOpen} />
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(false)}
-            aria-label="Close navigation menu"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#57534E] hover:bg-[#F4F1EA] hover:text-[#1C1917] md:hidden"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+          <BrandLogo compact={sidebarCollapsed} />
         </div>
 
         <nav
@@ -568,14 +542,6 @@ export function App() {
         <header className="sticky top-0 z-30 min-h-16 border-b border-[#D4CBBC] bg-white/95 backdrop-blur-sm md:h-16">
           <div className="mx-auto flex h-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 md:flex-nowrap md:py-0 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(true)}
-                aria-label="Open navigation menu"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#D4CBBC] bg-[#F4F1EA] text-[#1C1917] hover:border-[#7B2CBF] md:hidden"
-              >
-                <Menu className="h-5 w-5" aria-hidden="true" />
-              </button>
               <h1 className="font-display text-base font-bold tracking-tight text-[#1C1917] md:hidden">
                 MedPulse <span className="text-[#7B2CBF]">AI</span>
               </h1>
@@ -691,6 +657,15 @@ export function App() {
                 <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Import / Export</span>
                 <span className="sm:hidden">CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Sign Out"
+                className="inline-flex items-center justify-center rounded-lg border border-[#D4CBBC] bg-white p-1.5 text-[#57534E] hover:border-[#7B2CBF] hover:text-[#1C1917] md:hidden"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 
               <div className="hidden items-center gap-2 border-l border-[#E5DFD3] pl-3 sm:flex">
