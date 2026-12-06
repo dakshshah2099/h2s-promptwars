@@ -4,6 +4,7 @@ import type {
   ProcurementRecommendation,
   ScheduledPurchaseOrder,
 } from '../engine/types.js';
+import { Pagination, usePagination } from './Pagination.js';
 
 interface ProcurementTabProps {
   recommendations: ProcurementRecommendation[];
@@ -19,6 +20,7 @@ export function ProcurementTab({
   onApprovePo,
 }: ProcurementTabProps) {
   const canApprove = userRole === 'DIRECTOR' || userRole === 'OFFICER';
+  const pagination = usePagination(recommendations, 10);
 
   return (
     <div className="space-y-6">
@@ -37,6 +39,7 @@ export function ProcurementTab({
             All facilities are above their dynamic Reorder Points after redistribution offsets.
           </p>
         ) : (
+          <>
           <div
             tabIndex={0}
             role="region"
@@ -69,7 +72,7 @@ export function ProcurementTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DFD3] bg-white">
-                {recommendations.map((rec) => (
+                {pagination.pageItems.map((rec) => (
                   <tr key={rec.id} className="hover:bg-[#FBFBF9]">
                     <th className="px-3.5 py-2.5 font-semibold text-[#1C1917]">
                       {rec.facilityName}
@@ -124,6 +127,18 @@ export function ProcurementTab({
               </tbody>
             </table>
           </div>
+          <Pagination
+            label="Procurement table pagination"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={pagination.totalItems}
+            totalPages={pagination.totalPages}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
+          </>
         )}
       </section>
 

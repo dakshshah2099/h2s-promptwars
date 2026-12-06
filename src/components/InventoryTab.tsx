@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Layers, X } from 'lucide-react';
 import type { FacilityMedicineForecast, StockoutRiskLevel } from '../engine/types.js';
+import { Pagination, usePagination } from './Pagination.js';
 
 interface InventoryTabProps {
   forecasts: FacilityMedicineForecast[];
@@ -20,6 +21,7 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
 
   const filtered =
     riskFilter === 'ALL' ? forecasts : forecasts.filter((f) => f.riskLevel === riskFilter);
+  const pagination = usePagination(filtered, 10);
 
   function openBatches(item: FacilityMedicineForecast) {
     setSelected(item);
@@ -82,7 +84,7 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E5DFD3] bg-white">
-            {filtered.map((f) => (
+            {pagination.pageItems.map((f) => (
               <tr key={`${f.facilityId}-${f.medicineId}`} className="hover:bg-[#FBFBF9]">
                 <th className="px-3.5 py-2.5 font-semibold text-[#1C1917]">{f.facilityName}</th>
                 <td className="px-3.5 py-2.5 text-[#57534E]">{f.medicineName}</td>
@@ -127,6 +129,18 @@ export function InventoryTab({ forecasts }: InventoryTabProps) {
           </tbody>
         </table>
       </div>
+
+      <Pagination
+        label="Inventory table pagination"
+        page={pagination.page}
+        pageSize={pagination.pageSize}
+        totalItems={pagination.totalItems}
+        totalPages={pagination.totalPages}
+        startIndex={pagination.startIndex}
+        endIndex={pagination.endIndex}
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
 
       <dialog
         ref={dialogRef}

@@ -1,4 +1,5 @@
 import type { ExpiryRiskItem, ExpiryUrgency } from '../engine/types.js';
+import { Pagination, usePagination } from './Pagination.js';
 
 interface ExpiryTabProps {
   expiryRisks: ExpiryRiskItem[];
@@ -12,6 +13,8 @@ const URGENCY_TEXT: Record<ExpiryUrgency, { text: string; dot: string }> = {
 };
 
 export function ExpiryTab({ expiryRisks }: ExpiryTabProps) {
+  const pagination = usePagination(expiryRisks, 10);
+
   return (
     <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
       <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
@@ -50,7 +53,7 @@ export function ExpiryTab({ expiryRisks }: ExpiryTabProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E5DFD3] bg-white">
-            {expiryRisks.map((e) => (
+            {pagination.pageItems.map((e) => (
               <tr key={e.batchId} className="hover:bg-[#FBFBF9]">
                 <th className="px-3.5 py-2.5 font-mono-code font-semibold text-[#1C1917]">
                   {e.batchId}
@@ -85,6 +88,18 @@ export function ExpiryTab({ expiryRisks }: ExpiryTabProps) {
           </tbody>
         </table>
       </div>
+
+      <Pagination
+        label="Expiry table pagination"
+        page={pagination.page}
+        pageSize={pagination.pageSize}
+        totalItems={pagination.totalItems}
+        totalPages={pagination.totalPages}
+        startIndex={pagination.startIndex}
+        endIndex={pagination.endIndex}
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+      />
     </section>
   );
 }

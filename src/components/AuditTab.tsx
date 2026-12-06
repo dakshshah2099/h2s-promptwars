@@ -1,10 +1,13 @@
 import type { AuditLogEntry } from '../engine/types.js';
+import { Pagination, usePagination } from './Pagination.js';
 
 interface AuditTabProps {
   auditLog: AuditLogEntry[];
 }
 
 export function AuditTab({ auditLog }: AuditTabProps) {
+  const pagination = usePagination(auditLog, 10);
+
   return (
     <section className="rounded-xl border border-[#D4CBBC] bg-white p-5">
       <h2 className="font-display text-lg font-bold tracking-tight text-[#1C1917]">
@@ -16,8 +19,9 @@ export function AuditTab({ auditLog }: AuditTabProps) {
           No operational decisions recorded yet. Approve, modify, or reject a proposal to log an entry.
         </p>
       ) : (
-        <div
-          tabIndex={0}
+        <>
+          <div
+            tabIndex={0}
           role="region"
           aria-label="Chronological audit trail"
           className="table-wrapper mt-4 rounded-lg border border-[#E5DFD3]"
@@ -32,7 +36,7 @@ export function AuditTab({ auditLog }: AuditTabProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5DFD3] bg-white">
-              {auditLog.map((entry) => (
+              {pagination.pageItems.map((entry) => (
                 <tr key={entry.id} className="hover:bg-[#FBFBF9]">
                   <td className="px-3.5 py-2.5 tabular-nums font-semibold text-[#1C1917]">
                     Day {entry.simDay}
@@ -51,7 +55,19 @@ export function AuditTab({ auditLog }: AuditTabProps) {
               ))}
             </tbody>
           </table>
-        </div>
+          </div>
+          <Pagination
+            label="Audit log pagination"
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            totalItems={pagination.totalItems}
+            totalPages={pagination.totalPages}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
+        </>
       )}
     </section>
   );
