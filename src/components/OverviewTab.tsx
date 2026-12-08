@@ -19,6 +19,7 @@ interface OverviewTabProps {
   selectedChartKey: string;
   onSelectChartKey: (key: string) => void;
   aiConfigured: boolean;
+  liveVoiceConfigured?: boolean;
   llmModel: string;
   onDashboardUpdate?: (dashboard: unknown) => void;
 }
@@ -37,6 +38,7 @@ export function OverviewTab({
   selectedChartKey,
   onSelectChartKey,
   aiConfigured,
+  liveVoiceConfigured = false,
   llmModel,
   onDashboardUpdate,
 }: OverviewTabProps) {
@@ -157,6 +159,7 @@ export function OverviewTab({
 
       <AiCopilotPanel
         aiConfigured={aiConfigured}
+        liveVoiceConfigured={liveVoiceConfigured}
         llmModel={llmModel}
         onDashboardUpdate={onDashboardUpdate}
       />

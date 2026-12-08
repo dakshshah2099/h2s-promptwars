@@ -60,6 +60,7 @@ interface HealthStatus {
   scenarioId: string;
   currentSimDay: number;
   aiConfigured?: boolean;
+  liveVoiceConfigured?: boolean;
   llmModel?: string;
 }
 
@@ -733,6 +734,7 @@ export function App() {
                     selectedChartKey={selectedChartKey}
                     onSelectChartKey={setSelectedChartKey}
                     aiConfigured={Boolean(health?.aiConfigured)}
+                    liveVoiceConfigured={Boolean(health?.liveVoiceConfigured)}
                     llmModel={health?.llmModel ?? 'openai/gpt-oss-120b'}
                     onDashboardUpdate={(nextDash) => setDashboard(nextDash as DashboardResponse)}
                   />

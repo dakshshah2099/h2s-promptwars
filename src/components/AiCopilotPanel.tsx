@@ -27,6 +27,7 @@ interface CopilotAnswer {
 
 interface AiCopilotPanelProps {
   aiConfigured: boolean;
+  liveVoiceConfigured?: boolean;
   llmModel: string;
   onDashboardUpdate?: (dashboard: unknown) => void;
 }
@@ -40,6 +41,7 @@ const QUICK_PROMPTS = [
 
 export function AiCopilotPanel({
   aiConfigured,
+  liveVoiceConfigured = false,
   llmModel,
   onDashboardUpdate,
 }: AiCopilotPanelProps) {
@@ -100,6 +102,7 @@ export function AiCopilotPanel({
     stopSpeaking,
   } = useVoiceAgent({
     aiConfigured,
+    liveVoiceConfigured,
     onTranscript: (text) => {
       setQuestion(text);
       void ask(text, true, speak);
