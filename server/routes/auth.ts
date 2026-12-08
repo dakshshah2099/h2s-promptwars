@@ -150,6 +150,7 @@ export function registerAuthRoutes(
       scenarioId: state.scenarioId,
       currentSimDay: state.currentSimDay,
       aiConfigured: aiRouter.isConfigured,
+      liveVoiceConfigured: Boolean(env.AI_ENABLED && env.GEMINI_API_KEY.trim()),
       llmModel: env.LLM_MODEL,
     });
   });
