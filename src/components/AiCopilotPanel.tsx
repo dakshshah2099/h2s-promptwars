@@ -220,14 +220,20 @@ export function AiCopilotPanel({
 
           <span
             className={`inline-flex items-center gap-1.5 font-mono-code text-[11px] font-semibold ${
-              aiConfigured ? 'text-[#7B2CBF]' : 'text-[#8C5A2B]'
+              aiConfigured || liveVoiceConfigured ? 'text-[#7B2CBF]' : 'text-[#8C5A2B]'
             }`}
           >
             <span
-              className={`h-1.5 w-1.5 rounded-full ${aiConfigured ? 'bg-[#7B2CBF]' : 'bg-[#8C5A2B]'}`}
+              className={`h-1.5 w-1.5 rounded-full ${
+                aiConfigured || liveVoiceConfigured ? 'bg-[#7B2CBF]' : 'bg-[#8C5A2B]'
+              }`}
               aria-hidden="true"
             />
-            {aiConfigured ? `ROUTER LIVE · ${llmModel}` : 'DETERMINISTIC FALLBACK (NO API KEY)'}
+            {liveVoiceConfigured
+              ? `GEMINI LIVE WS${aiConfigured ? ` · ${llmModel}` : ''}`
+              : aiConfigured
+                ? `ROUTER LIVE · ${llmModel}`
+                : 'DETERMINISTIC FALLBACK (NO API KEY)'}
           </span>
         </div>
       </div>

@@ -98,7 +98,6 @@ export function useVoiceAgent({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const cloudTtsDisabledRef = useRef(false);
-  const liveVoiceDisabledRef = useRef(false);
   const chunksRef = useRef<Blob[]>([]);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -233,7 +232,7 @@ export function useVoiceAgent({
       stopSpeaking();
       setVoiceState('speaking');
 
-      if (liveVoiceConfigured && !liveVoiceDisabledRef.current && typeof WebSocket !== 'undefined') {
+      if (liveVoiceConfigured && typeof WebSocket !== 'undefined') {
         try {
           const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
           const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live`);
@@ -255,7 +254,7 @@ export function useVoiceAgent({
               }
             }, 8000);
 
-            ws.onopen = () => {
+            const sendSpeakTurn = () => {
               ws.send(
                 JSON.stringify({
                   clientContent: {
@@ -271,9 +270,20 @@ export function useVoiceAgent({
               );
             };
 
+            let sentTurn = false;
             ws.onmessage = (ev) => {
               try {
                 const msg = JSON.parse(String(ev.data)) as GeminiLiveServerMessage;
+                if (msg.error) {
+                  window.clearTimeout(timer);
+                  ws.close();
+                  finish(false);
+                  return;
+                }
+                if (msg.setupComplete && !sentTurn) {
+                  sentTurn = true;
+                  sendSpeakTurn();
+                }
                 const parts = msg.serverContent?.modelTurn?.parts ?? [];
                 for (const part of parts) {
                   if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/pcm')) {
@@ -299,7 +309,6 @@ export function useVoiceAgent({
 
             ws.onerror = () => {
               window.clearTimeout(timer);
-              liveVoiceDisabledRef.current = true;
               finish(false);
             };
 
@@ -313,7 +322,7 @@ export function useVoiceAgent({
 
           if (spokeViaWs) return;
         } catch {
-          liveVoiceDisabledRef.current = true;
+          // Fall back to REST / browser speechSynthesis
         }
       }
 
@@ -447,7 +456,6 @@ export function useVoiceAgent({
 
     const canLiveWs =
       liveVoiceConfigured &&
-      !liveVoiceDisabledRef.current &&
       typeof WebSocket !== 'undefined' &&
       typeof AudioContext !== 'undefined' &&
       Boolean(navigator.mediaDevices?.getUserMedia);
@@ -468,8 +476,9 @@ export function useVoiceAgent({
         const processor = audioCtx.createScriptProcessor(4096, 1, 1);
         processorRef.current = processor;
 
+        let setupDone = false;
         processor.onaudioprocess = (ev) => {
-          if (ws.readyState !== WebSocket.OPEN) return;
+          if (ws.readyState !== WebSocket.OPEN || !setupDone) return;
           const samples = ev.inputBuffer.getChannelData(0);
           ws.send(
             JSON.stringify({
@@ -491,6 +500,15 @@ export function useVoiceAgent({
         ws.onmessage = (ev) => {
           try {
             const msg = JSON.parse(String(ev.data)) as GeminiLiveServerMessage;
+            if (msg.error) {
+              closeLiveSocket();
+              setVoiceState('idle');
+              void startRestOrBrowserListening();
+              return;
+            }
+            if (msg.setupComplete) {
+              setupDone = true;
+            }
             const inputChunk = msg.serverContent?.inputTranscription?.text;
             if (inputChunk) {
               liveTranscriptRef.current += inputChunk;
@@ -509,7 +527,6 @@ export function useVoiceAgent({
         };
 
         ws.onerror = () => {
-          liveVoiceDisabledRef.current = true;
           closeLiveSocket();
           setVoiceState('idle');
           void startRestOrBrowserListening();
@@ -519,7 +536,6 @@ export function useVoiceAgent({
         return;
       } catch {
         closeLiveSocket();
-        liveVoiceDisabledRef.current = true;
       }
     }
 

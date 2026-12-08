@@ -59,13 +59,16 @@ describe('Gemini Live WebSocket Voice Proxy & PCM helpers', () => {
     const setup = JSON.parse(buildLiveSetupMessage(env, store.getState())) as {
       setup: {
         model: string;
-        generationConfig: { responseModalities: string[]; inputAudioTranscription: object };
+        generationConfig: { responseModalities: string[] };
+        inputAudioTranscription: object;
+        outputAudioTranscription: object;
         systemInstruction: { parts: Array<{ text: string }> };
       };
     };
     expect(setup.setup.model).toBe('models/gemini-2.0-flash-exp');
     expect(setup.setup.generationConfig.responseModalities).toEqual(['AUDIO']);
-    expect(setup.setup.generationConfig.inputAudioTranscription).toEqual({});
+    expect(setup.setup.inputAudioTranscription).toEqual({});
+    expect(setup.setup.outputAudioTranscription).toEqual({});
     expect(setup.setup.systemInstruction.parts[0]!.text).toContain('MedPulse AI Voice Agent');
   });
 

@@ -52,9 +52,9 @@ export function buildLiveSetupMessage(env: AppEnv, state: StoreState): string {
       model,
       generationConfig: {
         responseModalities: ['AUDIO'],
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
       },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
       systemInstruction: {
         parts: [
           {
@@ -132,8 +132,16 @@ export function attachLiveVoiceServer(
             clientWs.send(text);
           });
 
-          upstream.on('close', () => {
+          upstream.on('close', (code: number, reason: Buffer) => {
             if (clientWs.readyState === WebSocket.OPEN) {
+              const reasonText = reason?.toString('utf8') ?? '';
+              if (code && code !== 1000) {
+                clientWs.send(
+                  JSON.stringify({
+                    error: reasonText || `Gemini Live closed (${code})`,
+                  }),
+                );
+              }
               clientWs.close(1000, 'Upstream closed');
             }
           });
