@@ -39,6 +39,7 @@ test('Slice 13 cross-slice regression: full RBAC, 3-facility demo, transfer, ste
 
   // CSV Import round-trip
   await page.getByRole('button', { name: /Import \/ Export/i }).click();
+  await page.getByRole('tab', { name: /CSV \/ JSON/i }).click();
   await page.getByLabel(/Or paste CSV/i).fill(SAMPLE_CSV_TEMPLATE);
   await page.getByRole('button', { name: /Import Data/i }).click();
 

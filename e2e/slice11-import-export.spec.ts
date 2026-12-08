@@ -8,6 +8,7 @@ test('Slice 11 smoke: director opens Import/Export dialog and imports flat CSV s
   await page.getByRole('button', { name: /Import \/ Export/i }).click();
   await expect(page.getByRole('heading', { name: /Import & Export Network Data/i })).toBeVisible();
 
+  await page.getByRole('tab', { name: /CSV \/ JSON/i }).click();
   await page.getByLabel(/Or paste CSV/i).fill(SAMPLE_CSV_TEMPLATE);
   await page.getByRole('button', { name: /Import Data/i }).click();
 
