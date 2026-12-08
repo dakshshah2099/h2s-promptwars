@@ -9,10 +9,16 @@ import {
 import type { StoredUser, UserStatus } from './auth.js';
 import type {
   AuditLogEntry,
+  Batch,
+  ConsumptionRecord,
+  Facility,
+  FacilityType,
   InTransitShipment,
-  NetworkDataset,
+  Medicine,
+  MedicineCriticality,
   OperatorRole,
   ScheduledPurchaseOrder,
+  TransportRoute,
 } from '../src/engine/types.js';
 
 export interface D1PreparedStatement {
@@ -40,10 +46,31 @@ async function readStateFromD1(db: D1Database, schemaVersion: number): Promise<S
   const row = await db.prepare('SELECT * FROM app_state WHERE id = 1').first<Record<string, unknown>>();
   if (!row) return null;
 
-  const usersResult = await db
-    .prepare('SELECT id, email, name, role, password_hash, facility_id, status FROM users')
-    .all<Record<string, unknown>>();
-  const users: StoredUser[] = usersResult.results.map((u) => ({
+  const [
+    usersRes,
+    auditRes,
+    facRes,
+    medRes,
+    batchRes,
+    consRes,
+    routeRes,
+    transitRes,
+    orderRes,
+    rejRes,
+  ] = await Promise.all([
+    db.prepare('SELECT id, email, name, role, password_hash, facility_id, status FROM users').all<Record<string, unknown>>(),
+    db.prepare('SELECT id, sim_day, timestamp_iso, actor_name, actor_role, action, target_id, summary FROM audit_log ORDER BY seq DESC LIMIT 250').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM facilities').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM medicines').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM batches').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM consumption_history').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM transport_routes').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM in_transit_shipments').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM scheduled_orders').all<Record<string, unknown>>(),
+    db.prepare('SELECT pair_key FROM rejected_pairs').all<Record<string, unknown>>(),
+  ]);
+
+  const users: StoredUser[] = usersRes.results.map((u) => ({
     id: String(u.id),
     email: String(u.email),
     name: String(u.name),
@@ -53,12 +80,7 @@ async function readStateFromD1(db: D1Database, schemaVersion: number): Promise<S
     status: (u.status ? String(u.status) : 'ACTIVE') as UserStatus,
   }));
 
-  const auditResult = await db
-    .prepare(
-      'SELECT id, sim_day, timestamp_iso, actor_name, actor_role, action, target_id, summary FROM audit_log ORDER BY seq DESC LIMIT 250',
-    )
-    .all<Record<string, unknown>>();
-  const auditLog: AuditLogEntry[] = auditResult.results.map((a) => ({
+  const auditLog: AuditLogEntry[] = auditRes.results.map((a) => ({
     id: String(a.id),
     simDay: Number(a.sim_day),
     timestampIso: String(a.timestamp_iso),
@@ -69,17 +91,113 @@ async function readStateFromD1(db: D1Database, schemaVersion: number): Promise<S
     summary: String(a.summary),
   }));
 
+  const facilities: Facility[] = facRes.results.map((f) => ({
+    id: String(f.id),
+    name: String(f.name),
+    type: String(f.type) as FacilityType,
+    region: String(f.region),
+    maxStorageUnits: Number(f.max_storage_units),
+    coldChainEnabled: Number(f.cold_chain_enabled) === 1,
+  }));
+
+  const medicines: Medicine[] = medRes.results.map((m) => ({
+    id: String(m.id),
+    name: String(m.name),
+    category: String(m.category),
+    unit: String(m.unit),
+    unitCost: Number(m.unit_cost),
+    criticality: String(m.criticality) as MedicineCriticality,
+    requiresColdChain: Number(m.requires_cold_chain) === 1,
+    supplierLeadTimeDays: Number(m.supplier_lead_time_days),
+    minOrderQty: Number(m.min_order_qty),
+  }));
+
+  const batches: Batch[] = batchRes.results.map((b) => ({
+    id: String(b.id),
+    facilityId: String(b.facility_id),
+    medicineId: String(b.medicine_id),
+    quantity: Number(b.quantity),
+    expiryDay: Number(b.expiry_day),
+    receivedDay: Number(b.received_day),
+  }));
+
+  const consumption: ConsumptionRecord[] = consRes.results.map((c) => ({
+    facilityId: String(c.facility_id),
+    medicineId: String(c.medicine_id),
+    dailyHistory: JSON.parse(String(c.daily_history_json)) as number[],
+    ...(c.last_dispense_day !== null && c.last_dispense_day !== undefined
+      ? { lastDispenseDay: Number(c.last_dispense_day) }
+      : {}),
+  }));
+
+  const routes: TransportRoute[] = routeRes.results.map((r) => ({
+    fromFacilityId: String(r.from_facility_id),
+    toFacilityId: String(r.to_facility_id),
+    distanceKm: Number(r.distance_km),
+    transitDays: Number(r.transit_days),
+    maxTransferUnits: Number(r.max_transfer_units),
+    coldChainCapable: Number(r.cold_chain_capable) === 1,
+    costPerUnit: Number(r.cost_per_unit),
+    ...(Number(r.disrupted) === 1 ? { disrupted: true } : {}),
+  }));
+
+  const inTransit: InTransitShipment[] = transitRes.results.map((s) => ({
+    id: String(s.id),
+    proposalId: String(s.proposal_id),
+    fromFacilityId: String(s.from_facility_id),
+    fromFacilityName: String(s.from_facility_name),
+    toFacilityId: String(s.to_facility_id),
+    toFacilityName: String(s.to_facility_name),
+    medicineId: String(s.medicine_id),
+    medicineName: String(s.medicine_name),
+    batchId: String(s.batch_id),
+    quantity: Number(s.quantity),
+    expiryDay: Number(s.expiry_day),
+    dispatchedDay: Number(s.dispatched_day),
+    arrivalDay: Number(s.arrival_day),
+    delayedDays: Number(s.delayed_days),
+  }));
+
+  const scheduledOrders: ScheduledPurchaseOrder[] = orderRes.results.map((o) => ({
+    id: String(o.id),
+    recommendationId: String(o.recommendation_id),
+    facilityId: String(o.facility_id),
+    facilityName: String(o.facility_name),
+    medicineId: String(o.medicine_id),
+    medicineName: String(o.medicine_name),
+    quantity: Number(o.quantity),
+    orderedDay: Number(o.ordered_day),
+    arrivalDay: Number(o.arrival_day),
+    estimatedCost: Number(o.estimated_cost),
+  }));
+
+  const rejectedPairs = rejRes.results.map((r) => String(r.pair_key));
+  const scenarioId =
+    String(row.scenario_id) === 'regional-6-facility'
+      ? 'regional-6-facility'
+      : 'classic-3-facility';
+  const currentSimDay = Number(row.current_sim_day);
+
   return {
     schemaVersion,
     version: typeof row.version === 'number' ? row.version : 1,
-    scenarioId: String(row.scenario_id) as StoreState['scenarioId'],
-    currentSimDay: Number(row.current_sim_day),
+    scenarioId,
+    currentSimDay,
     seeded: Number(row.seeded) === 1,
     users,
-    dataset: JSON.parse(String(row.dataset_json)) as NetworkDataset,
-    inTransit: JSON.parse(String(row.in_transit_json)) as InTransitShipment[],
-    rejectedPairs: JSON.parse(String(row.rejected_pairs_json)) as string[],
-    scheduledOrders: JSON.parse(String(row.scheduled_orders_json)) as ScheduledPurchaseOrder[],
+    dataset: {
+      scenarioId,
+      currentSimDay,
+      ...(row.anchor_date_iso ? { anchorDateIso: String(row.anchor_date_iso) } : {}),
+      facilities,
+      medicines,
+      batches,
+      consumption,
+      routes,
+    },
+    inTransit,
+    rejectedPairs,
+    scheduledOrders,
     auditLog,
     otpTokens: row.otp_tokens_json
       ? (JSON.parse(String(row.otp_tokens_json)) as StoreState['otpTokens'])
@@ -94,55 +212,193 @@ async function writeStateToD1(
 ): Promise<boolean> {
   const expectedVersion = prevState?.version ?? state.version ?? 1;
   const nextVersion = expectedVersion + 1;
-  let appStateStmt: D1PreparedStatement;
-  if (prevState) {
-    appStateStmt = db
-      .prepare(
-        `UPDATE app_state SET
-          version = ?,
-          scenario_id = ?,
-          current_sim_day = ?,
-          seeded = ?,
-          dataset_json = ?,
-          in_transit_json = ?,
-          rejected_pairs_json = ?,
-          scheduled_orders_json = ?,
-          otp_tokens_json = ?
-        WHERE id = 1 AND version = ?`,
-      )
-      .bind(
-        nextVersion,
-        state.scenarioId,
-        state.currentSimDay,
-        state.seeded ? 1 : 0,
-        JSON.stringify(state.dataset),
-        JSON.stringify(state.inTransit),
-        JSON.stringify(state.rejectedPairs),
-        JSON.stringify(state.scheduledOrders),
-        JSON.stringify(state.otpTokens ?? {}),
-        expectedVersion,
-      );
-  } else {
-    appStateStmt = db
-      .prepare(
-        `INSERT OR REPLACE INTO app_state (
-          id, version, scenario_id, current_sim_day, seeded,
-          dataset_json, in_transit_json, rejected_pairs_json, scheduled_orders_json, otp_tokens_json
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        nextVersion,
-        state.scenarioId,
-        state.currentSimDay,
-        state.seeded ? 1 : 0,
-        JSON.stringify(state.dataset),
-        JSON.stringify(state.inTransit),
-        JSON.stringify(state.rejectedPairs),
-        JSON.stringify(state.scheduledOrders),
-        JSON.stringify(state.otpTokens ?? {}),
-      );
-  }
+  const appStateStmt = prevState
+    ? db
+        .prepare(
+          `UPDATE app_state SET
+            version = ?,
+            scenario_id = ?,
+            current_sim_day = ?,
+            anchor_date_iso = ?,
+            seeded = ?,
+            otp_tokens_json = ?
+          WHERE id = 1 AND version = ?`,
+        )
+        .bind(
+          nextVersion,
+          state.scenarioId,
+          state.currentSimDay,
+          state.dataset.anchorDateIso ?? null,
+          state.seeded ? 1 : 0,
+          JSON.stringify(state.otpTokens ?? {}),
+          expectedVersion,
+        )
+    : db
+        .prepare(
+          `INSERT OR REPLACE INTO app_state (
+            id, version, scenario_id, current_sim_day, anchor_date_iso, seeded, otp_tokens_json
+          ) VALUES (1, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          nextVersion,
+          state.scenarioId,
+          state.currentSimDay,
+          state.dataset.anchorDateIso ?? null,
+          state.seeded ? 1 : 0,
+          JSON.stringify(state.otpTokens ?? {}),
+        );
+
   const stmts: D1PreparedStatement[] = [appStateStmt];
+
+  if (!prevState || state.dataset.facilities !== prevState.dataset.facilities) {
+    stmts.push(
+      db.prepare('DELETE FROM facilities'),
+      ...state.dataset.facilities.map((f) =>
+        db
+          .prepare(
+            'INSERT INTO facilities (id, name, type, region, max_storage_units, cold_chain_enabled) VALUES (?, ?, ?, ?, ?, ?)',
+          )
+          .bind(f.id, f.name, f.type, f.region, f.maxStorageUnits, f.coldChainEnabled ? 1 : 0),
+      ),
+    );
+  }
+
+  if (!prevState || state.dataset.medicines !== prevState.dataset.medicines) {
+    stmts.push(
+      db.prepare('DELETE FROM medicines'),
+      ...state.dataset.medicines.map((m) =>
+        db
+          .prepare(
+            'INSERT INTO medicines (id, name, category, unit, unit_cost, criticality, requires_cold_chain, supplier_lead_time_days, min_order_qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(
+            m.id,
+            m.name,
+            m.category,
+            m.unit,
+            m.unitCost,
+            m.criticality,
+            m.requiresColdChain ? 1 : 0,
+            m.supplierLeadTimeDays,
+            m.minOrderQty,
+          ),
+      ),
+    );
+  }
+
+  if (!prevState || state.dataset.batches !== prevState.dataset.batches) {
+    stmts.push(
+      db.prepare('DELETE FROM batches'),
+      ...state.dataset.batches.map((b) =>
+        db
+          .prepare(
+            'INSERT INTO batches (id, facility_id, medicine_id, quantity, expiry_day, received_day) VALUES (?, ?, ?, ?, ?, ?)',
+          )
+          .bind(b.id, b.facilityId, b.medicineId, b.quantity, b.expiryDay, b.receivedDay),
+      ),
+    );
+  }
+
+  if (!prevState || state.dataset.consumption !== prevState.dataset.consumption) {
+    stmts.push(
+      db.prepare('DELETE FROM consumption_history'),
+      ...state.dataset.consumption.map((c) =>
+        db
+          .prepare(
+            'INSERT INTO consumption_history (facility_id, medicine_id, daily_history_json, last_dispense_day) VALUES (?, ?, ?, ?)',
+          )
+          .bind(
+            c.facilityId,
+            c.medicineId,
+            JSON.stringify(c.dailyHistory),
+            c.lastDispenseDay ?? null,
+          ),
+      ),
+    );
+  }
+
+  if (!prevState || state.dataset.routes !== prevState.dataset.routes) {
+    stmts.push(
+      db.prepare('DELETE FROM transport_routes'),
+      ...state.dataset.routes.map((r) =>
+        db
+          .prepare(
+            'INSERT INTO transport_routes (from_facility_id, to_facility_id, distance_km, transit_days, max_transfer_units, cold_chain_capable, cost_per_unit, disrupted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(
+            r.fromFacilityId,
+            r.toFacilityId,
+            r.distanceKm,
+            r.transitDays,
+            r.maxTransferUnits,
+            r.coldChainCapable ? 1 : 0,
+            r.costPerUnit,
+            r.disrupted ? 1 : 0,
+          ),
+      ),
+    );
+  }
+
+  if (!prevState || state.inTransit !== prevState.inTransit) {
+    stmts.push(
+      db.prepare('DELETE FROM in_transit_shipments'),
+      ...state.inTransit.map((s) =>
+        db
+          .prepare(
+            'INSERT INTO in_transit_shipments (id, proposal_id, from_facility_id, from_facility_name, to_facility_id, to_facility_name, medicine_id, medicine_name, batch_id, quantity, expiry_day, dispatched_day, arrival_day, delayed_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(
+            s.id,
+            s.proposalId,
+            s.fromFacilityId,
+            s.fromFacilityName,
+            s.toFacilityId,
+            s.toFacilityName,
+            s.medicineId,
+            s.medicineName,
+            s.batchId,
+            s.quantity,
+            s.expiryDay,
+            s.dispatchedDay,
+            s.arrivalDay,
+            s.delayedDays,
+          ),
+      ),
+    );
+  }
+
+  if (!prevState || state.scheduledOrders !== prevState.scheduledOrders) {
+    stmts.push(
+      db.prepare('DELETE FROM scheduled_orders'),
+      ...state.scheduledOrders.map((o) =>
+        db
+          .prepare(
+            'INSERT INTO scheduled_orders (id, recommendation_id, facility_id, facility_name, medicine_id, medicine_name, quantity, ordered_day, arrival_day, estimated_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(
+            o.id,
+            o.recommendationId,
+            o.facilityId,
+            o.facilityName,
+            o.medicineId,
+            o.medicineName,
+            o.quantity,
+            o.orderedDay,
+            o.arrivalDay,
+            o.estimatedCost,
+          ),
+      ),
+    );
+  }
+
+  if (!prevState || state.rejectedPairs !== prevState.rejectedPairs) {
+    stmts.push(
+      db.prepare('DELETE FROM rejected_pairs'),
+      ...state.rejectedPairs.map((p) =>
+        db.prepare('INSERT OR IGNORE INTO rejected_pairs (pair_key) VALUES (?)').bind(p),
+      ),
+    );
+  }
 
   if (!prevState || state.users !== prevState.users) {
     stmts.push(
@@ -244,6 +500,7 @@ export function createD1Store(db: D1Database, env: AppEnv): Store {
           "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'",
           'ALTER TABLE app_state ADD COLUMN version INTEGER NOT NULL DEFAULT 1',
           "ALTER TABLE app_state ADD COLUMN otp_tokens_json TEXT NOT NULL DEFAULT '{}'",
+          'ALTER TABLE app_state ADD COLUMN anchor_date_iso TEXT',
         ]) {
           try {
             await db.prepare(alterSql).run();

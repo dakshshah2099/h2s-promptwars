@@ -9,7 +9,7 @@ import type {
   ScheduledPurchaseOrder,
 } from '../src/engine/types.js';
 
-export const CURRENT_SCHEMA_VERSION = 8;
+export const CURRENT_SCHEMA_VERSION = 9;
 
 export interface OtpRecord {
   codeHash: string;
@@ -57,11 +57,12 @@ export const SCHEMA_STATEMENTS = [
   version INTEGER NOT NULL DEFAULT 1,
   scenario_id TEXT NOT NULL,
   current_sim_day INTEGER NOT NULL,
+  anchor_date_iso TEXT,
   seeded INTEGER NOT NULL,
-  dataset_json TEXT NOT NULL,
-  in_transit_json TEXT NOT NULL,
-  rejected_pairs_json TEXT NOT NULL,
-  scheduled_orders_json TEXT NOT NULL,
+  dataset_json TEXT NOT NULL DEFAULT '',
+  in_transit_json TEXT NOT NULL DEFAULT '[]',
+  rejected_pairs_json TEXT NOT NULL DEFAULT '[]',
+  scheduled_orders_json TEXT NOT NULL DEFAULT '[]',
   otp_tokens_json TEXT NOT NULL DEFAULT '{}'
 )`,
   `CREATE TABLE IF NOT EXISTS users (
@@ -83,6 +84,84 @@ export const SCHEMA_STATEMENTS = [
   action TEXT NOT NULL,
   target_id TEXT NOT NULL,
   summary TEXT NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS facilities (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  region TEXT NOT NULL,
+  max_storage_units INTEGER NOT NULL,
+  cold_chain_enabled INTEGER NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS medicines (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  unit_cost REAL NOT NULL,
+  criticality TEXT NOT NULL,
+  requires_cold_chain INTEGER NOT NULL,
+  supplier_lead_time_days INTEGER NOT NULL,
+  min_order_qty INTEGER NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS batches (
+  id TEXT NOT NULL,
+  facility_id TEXT NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  medicine_id TEXT NOT NULL REFERENCES medicines(id) ON DELETE CASCADE,
+  quantity INTEGER NOT NULL,
+  expiry_day INTEGER NOT NULL,
+  received_day INTEGER NOT NULL,
+  PRIMARY KEY (id, facility_id, medicine_id)
+)`,
+  `CREATE INDEX IF NOT EXISTS idx_batches_fac_med ON batches(facility_id, medicine_id)`,
+  `CREATE TABLE IF NOT EXISTS consumption_history (
+  facility_id TEXT NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  medicine_id TEXT NOT NULL REFERENCES medicines(id) ON DELETE CASCADE,
+  daily_history_json TEXT NOT NULL,
+  last_dispense_day INTEGER,
+  PRIMARY KEY (facility_id, medicine_id)
+)`,
+  `CREATE TABLE IF NOT EXISTS transport_routes (
+  from_facility_id TEXT NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  to_facility_id TEXT NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
+  distance_km REAL NOT NULL,
+  transit_days INTEGER NOT NULL,
+  max_transfer_units INTEGER NOT NULL,
+  cold_chain_capable INTEGER NOT NULL,
+  cost_per_unit REAL NOT NULL,
+  disrupted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (from_facility_id, to_facility_id)
+)`,
+  `CREATE TABLE IF NOT EXISTS in_transit_shipments (
+  id TEXT PRIMARY KEY,
+  proposal_id TEXT NOT NULL,
+  from_facility_id TEXT NOT NULL,
+  from_facility_name TEXT NOT NULL,
+  to_facility_id TEXT NOT NULL,
+  to_facility_name TEXT NOT NULL,
+  medicine_id TEXT NOT NULL,
+  medicine_name TEXT NOT NULL,
+  batch_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  expiry_day INTEGER NOT NULL,
+  dispatched_day INTEGER NOT NULL,
+  arrival_day INTEGER NOT NULL,
+  delayed_days INTEGER NOT NULL DEFAULT 0
+)`,
+  `CREATE TABLE IF NOT EXISTS scheduled_orders (
+  id TEXT PRIMARY KEY,
+  recommendation_id TEXT NOT NULL,
+  facility_id TEXT NOT NULL,
+  facility_name TEXT NOT NULL,
+  medicine_id TEXT NOT NULL,
+  medicine_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  ordered_day INTEGER NOT NULL,
+  arrival_day INTEGER NOT NULL,
+  estimated_cost REAL NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS rejected_pairs (
+  pair_key TEXT PRIMARY KEY
 )`,
 ] as const;
 
