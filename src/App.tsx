@@ -347,6 +347,42 @@ export function App() {
     return { ok: true };
   }
 
+  async function handleImportDb(payload: {
+    source: 'sqlite' | 'postgres';
+    mode: 'replace' | 'upsert';
+    file?: File;
+    connectionUrl?: string;
+    tables?: Record<string, string>;
+  }): Promise<{ ok: boolean; errors?: string[] }> {
+    let res: Response;
+    if (payload.source === 'sqlite' && payload.file) {
+      const form = new FormData();
+      form.append('file', payload.file);
+      form.append('mode', payload.mode);
+      if (payload.tables && Object.keys(payload.tables).length > 0) {
+        form.append('tables', JSON.stringify(payload.tables));
+      }
+      res = await fetch('/api/import/db', { method: 'POST', body: form });
+    } else {
+      res = await fetch('/api/import/db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'postgres',
+          connectionUrl: payload.connectionUrl,
+          mode: payload.mode,
+          tables: payload.tables,
+        }),
+      });
+    }
+    const body = (await res.json()) as DashboardResponse & { error?: string; errors?: string[] };
+    if (!res.ok) {
+      return { ok: false, errors: body.errors ?? [body.error ?? 'DB ingestion failed'] };
+    }
+    setDashboard(body);
+    return { ok: true };
+  }
+
   if (!authChecked) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-sm text-slate-600">
@@ -816,6 +852,7 @@ export function App() {
             dialogRef={importDialogRef}
             userRole={user.role}
             onImport={handleImport}
+            onImportDb={handleImportDb}
           />
           <DispenseDialog
             dialogRef={dispenseDialogRef}

@@ -1,5 +1,5 @@
 import { useState, type RefObject } from 'react';
-import { Download, Upload, X } from 'lucide-react';
+import { Database, Download, FileSpreadsheet, Upload, X } from 'lucide-react';
 import { SAMPLE_CSV_TEMPLATE } from '../engine/importExport.js';
 import type { OperatorRole } from '../engine/types.js';
 
@@ -11,10 +11,26 @@ interface ImportExportDialogProps {
     mode: 'replace' | 'upsert';
     content: string;
   }) => Promise<{ ok: boolean; errors?: string[] }>;
+  onImportDb?: (payload: {
+    source: 'sqlite' | 'postgres';
+    mode: 'replace' | 'upsert';
+    file?: File;
+    connectionUrl?: string;
+    tables?: Record<string, string>;
+  }) => Promise<{ ok: boolean; errors?: string[] }>;
 }
 
-export function ImportExportDialog({ dialogRef, userRole, onImport }: ImportExportDialogProps) {
+export function ImportExportDialog({
+  dialogRef,
+  userRole,
+  onImport,
+  onImportDb,
+}: ImportExportDialogProps) {
   const canImport = userRole === 'DIRECTOR';
+  const [ingestTab, setIngestTab] = useState<'db' | 'legacy'>('db');
+  const [dbSource, setDbSource] = useState<'sqlite' | 'postgres'>('sqlite');
+  const [dbFile, setDbFile] = useState<File | null>(null);
+  const [pgUrl, setPgUrl] = useState('');
   const [format, setFormat] = useState<'csv' | 'json'>('csv');
   const [mode, setMode] = useState<'replace' | 'upsert'>('replace');
   const [content, setContent] = useState('');
@@ -39,7 +55,30 @@ export function ImportExportDialog({ dialogRef, userRole, onImport }: ImportExpo
     else setFormat('csv');
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleDbSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onImportDb) return;
+    setErrors([]);
+    setBusy(true);
+    try {
+      const res = await onImportDb(
+        dbSource === 'sqlite'
+          ? { source: 'sqlite', mode, file: dbFile ?? undefined }
+          : { source: 'postgres', mode, connectionUrl: pgUrl },
+      );
+      if (!res.ok) {
+        setErrors(res.errors ?? ['Database ingestion failed']);
+        return;
+      }
+      setDbFile(null);
+      setPgUrl('');
+      dialogRef.current?.close();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLegacySubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrors([]);
     setBusy(true);
@@ -103,87 +142,219 @@ export function ImportExportDialog({ dialogRef, userRole, onImport }: ImportExpo
           >
             Sample CSV Template
           </button>
+          <a
+            href="/api/import/facility-schema.sql"
+            download="medpulse-facility-schema.sql"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CBBC] bg-white px-3 py-1.5 font-semibold text-[#7B2CBF] hover:bg-[#F5EEFC]"
+          >
+            <Database className="h-3.5 w-3.5" aria-hidden="true" />
+            Facility Schema (.sql)
+          </a>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 space-y-3 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold text-slate-900">Import Dataset (Director Only)</p>
-          <div className="flex gap-2">
+      <div className="mt-4 flex items-center justify-between gap-2 border-b border-[#E5DFD3] pb-2 text-xs">
+        <div className="flex gap-1.5" role="tablist" aria-label="Ingestion method">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={ingestTab === 'db'}
+            onClick={() => {
+              setIngestTab('db');
+              setErrors([]);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-semibold transition-colors ${
+              ingestTab === 'db'
+                ? 'border-[#7B2CBF]/30 bg-[#F5EEFC] text-[#7B2CBF]'
+                : 'border-transparent text-[#57534E] hover:bg-[#F4F1EA]'
+            }`}
+          >
+            <Database className="h-3.5 w-3.5" aria-hidden="true" />
+            Relational DB
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={ingestTab === 'legacy'}
+            onClick={() => {
+              setIngestTab('legacy');
+              setErrors([]);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-semibold transition-colors ${
+              ingestTab === 'legacy'
+                ? 'border-[#7B2CBF]/30 bg-[#F5EEFC] text-[#7B2CBF]'
+                : 'border-transparent text-[#57534E] hover:bg-[#F4F1EA]'
+            }`}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+            CSV / JSON
+          </button>
+        </div>
+
+        <select
+          aria-label="Import mode"
+          value={mode}
+          onChange={(e) => setMode(e.target.value as 'replace' | 'upsert')}
+          disabled={!canImport}
+          className="rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1 text-xs"
+        >
+          <option value="replace">Replace Active Network</option>
+          <option value="upsert">Upsert Batches</option>
+        </select>
+      </div>
+
+      {ingestTab === 'db' ? (
+        <form onSubmit={handleDbSubmit} className="mt-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold text-[#1C1917]">Ingest Relational Database (Director Only)</p>
+            <select
+              aria-label="Database engine"
+              value={dbSource}
+              onChange={(e) => setDbSource(e.target.value as 'sqlite' | 'postgres')}
+              disabled={!canImport}
+              className="rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1 text-xs"
+            >
+              <option value="sqlite">SQLite (.db / .sqlite)</option>
+              <option value="postgres">PostgreSQL URL</option>
+            </select>
+          </div>
+
+          {dbSource === 'sqlite' ? (
+            <div className="space-y-2">
+              <p className="text-[#57534E]">
+                Upload a SQLite database containing <code className="font-mono-code">facilities</code>,{' '}
+                <code className="font-mono-code">medicines</code>, <code className="font-mono-code">batches</code>, and
+                optional <code className="font-mono-code">consumption_history</code> /{' '}
+                <code className="font-mono-code">transport_routes</code> tables.
+              </p>
+              <input
+                type="file"
+                accept=".db,.sqlite,.sqlite3"
+                disabled={!canImport}
+                onChange={(e) => setDbFile(e.target.files?.[0] ?? null)}
+                aria-label="Upload SQLite database"
+                className="block w-full text-xs text-[#57534E] file:mr-3 file:rounded-lg file:border file:border-[#D4CBBC] file:bg-[#F4F1EA] file:px-3 file:py-1.5 file:text-xs file:font-medium"
+              />
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <label htmlFor="pg-conn-url" className="block font-medium text-[#57534E]">
+                PostgreSQL Connection URL (read-only query)
+              </label>
+              <input
+                id="pg-conn-url"
+                type="url"
+                required
+                disabled={!canImport}
+                value={pgUrl}
+                onChange={(e) => setPgUrl(e.target.value)}
+                placeholder="postgresql://readonly:pass@db.example.com:5432/medpulse?sslmode=require"
+                className="w-full rounded-lg border border-[#D4CBBC] bg-white px-3 py-2 font-mono-code text-[11px] text-[#1C1917]"
+              />
+            </div>
+          )}
+
+          {errors.length > 0 && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+              <ul className="list-disc pl-4">
+                {errors.map((err, idx) => (
+                  <li key={idx}>{err}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              className="rounded-lg border border-[#D4CBBC] bg-white px-3 py-1.5 font-medium text-[#57534E] hover:bg-[#F4F1EA]"
+            >
+              Close
+            </button>
+            <button
+              type="submit"
+              disabled={
+                !canImport ||
+                busy ||
+                !onImportDb ||
+                (dbSource === 'sqlite' ? !dbFile : !pgUrl.trim())
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#7B2CBF] px-3.5 py-1.5 font-semibold text-white hover:bg-[#6B21A8] disabled:opacity-45"
+            >
+              <Database className="h-3.5 w-3.5" aria-hidden="true" />
+              Ingest Database
+            </button>
+          </div>
+        </form>
+      ) : (
+        <form onSubmit={handleLegacySubmit} className="mt-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold text-[#1C1917]">Legacy CSV / JSON Import (Director Only)</p>
             <select
               aria-label="Import format"
               value={format}
               onChange={(e) => setFormat(e.target.value as 'csv' | 'json')}
               disabled={!canImport}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+              className="rounded-lg border border-[#D4CBBC] bg-white px-2.5 py-1 text-xs"
             >
               <option value="csv">CSV</option>
               <option value="json">JSON</option>
             </select>
-            <select
-              aria-label="Import mode"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as 'replace' | 'upsert')}
-              disabled={!canImport}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+          </div>
+
+          <input
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            disabled={!canImport}
+            onChange={(e) => void handleFileSelect(e)}
+            aria-label="Upload CSV or JSON file"
+            className="block w-full text-xs text-[#57534E] file:mr-3 file:rounded-lg file:border file:border-[#D4CBBC] file:bg-[#F4F1EA] file:px-3 file:py-1.5 file:text-xs file:font-medium"
+          />
+
+          <label htmlFor="import-textarea" className="block font-medium text-[#57534E]">
+            Or paste CSV / JSON content
+          </label>
+          <textarea
+            id="import-textarea"
+            rows={5}
+            required
+            disabled={!canImport}
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder="Paste CSV rows or JSON network snapshot..."
+            className="w-full rounded-lg border border-[#D4CBBC] p-2.5 font-mono-code text-[11px]"
+          />
+
+          {errors.length > 0 && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
+              <ul className="list-disc pl-4">
+                {errors.map((err, idx) => (
+                  <li key={idx}>{err}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              className="rounded-lg border border-[#D4CBBC] bg-white px-3 py-1.5 font-medium text-[#57534E] hover:bg-[#F4F1EA]"
             >
-              <option value="replace">Replace Active Network</option>
-              <option value="upsert">Upsert Batches</option>
-            </select>
+              Close
+            </button>
+            <button
+              type="submit"
+              disabled={!canImport || busy || !content.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#7B2CBF] px-3.5 py-1.5 font-semibold text-white hover:bg-[#6B21A8] disabled:opacity-45"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              Import Data
+            </button>
           </div>
-        </div>
-
-        <input
-          type="file"
-          accept=".csv,.json,text/csv,application/json"
-          disabled={!canImport}
-          onChange={(e) => void handleFileSelect(e)}
-          aria-label="Upload CSV or JSON file"
-          className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-slate-50 file:px-3 file:py-1.5 file:text-xs file:font-medium"
-        />
-
-        <label htmlFor="import-textarea" className="block font-medium text-slate-700">
-          Or paste CSV / JSON content
-        </label>
-        <textarea
-          id="import-textarea"
-          rows={5}
-          required
-          disabled={!canImport}
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          placeholder="Paste CSV rows or JSON network snapshot..."
-          className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-[11px]"
-        />
-
-        {errors.length > 0 && (
-          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
-            <ul className="list-disc pl-4">
-              {errors.map((err, idx) => (
-                <li key={idx}>{err}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => dialogRef.current?.close()}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Close
-          </button>
-          <button
-            type="submit"
-            disabled={!canImport || busy || !content.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#7B2CBF] px-3.5 py-1.5 font-semibold text-white hover:bg-[#6B21A8] disabled:opacity-45"
-          >
-            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            Import Data
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
     </dialog>
   );
 }
