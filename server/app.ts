@@ -58,7 +58,7 @@ export function createApp(
 
   registerAuthRoutes(app, env, store, aiRouter, prodDeps);
   registerOperationRoutes(app, env, store, auth, prodDeps);
-  registerScenarioRoutes(app, store, auth);
+  registerScenarioRoutes(app, env, store, auth);
   registerUserRoutes(app, store, auth);
   registerAiRoutes(app, env, store, auth, aiRouter);
 

@@ -8,7 +8,11 @@ import { applyShockEvent } from '../../src/engine/shocks.js';
 import { advanceSimulationDays } from '../../src/engine/simulator.js';
 import { appendAuditEntry } from '../audit.js';
 import { requireRole } from '../auth.js';
+import { ingestFromPostgresUrl, ingestFromSqliteBuffer, type TableMapping } from '../dbIngest.js';
+import type { AppEnv } from '../env.js';
+import { FACILITY_SCHEMA_DDL } from '../facilitySchema.js';
 import {
+  createRateLimiter,
   dashboardPayload,
   filterDashboardForActor,
   type AuthMiddleware,
@@ -54,7 +58,29 @@ const importSchema = z.object({
   content: z.string().min(1).max(1_000_000),
 });
 
-export function registerScenarioRoutes(app: Hono, store: Store, auth: AuthMiddleware): void {
+const postgresIngestSchema = z.object({
+  source: z.literal('postgres'),
+  connectionUrl: z.string().min(10).max(1000),
+  mode: z.enum(['replace', 'upsert']).default('replace'),
+  facilityId: z.string().min(1).optional(),
+  tables: z
+    .object({
+      facilities: z.string().optional(),
+      medicines: z.string().optional(),
+      batches: z.string().optional(),
+      consumption: z.string().optional(),
+      routes: z.string().optional(),
+    })
+    .optional(),
+});
+
+export function registerScenarioRoutes(
+  app: Hono,
+  env: AppEnv,
+  store: Store,
+  auth: AuthMiddleware,
+): void {
+  const importLimiter = createRateLimiter(20, 60_000);
   app.post(
     '/api/simulate/step',
     auth,
@@ -234,6 +260,88 @@ export function registerScenarioRoutes(app: Hono, store: Store, auth: AuthMiddle
     };
     await store.setState(nextState);
     return c.json(dashboardPayload(nextState));
+  });
+
+  app.get('/api/import/facility-schema.sql', auth, () => {
+    return new Response(FACILITY_SCHEMA_DDL, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/sql; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="medpulse-facility-schema.sql"',
+      },
+    });
+  });
+
+  app.post('/api/import/db', auth, importLimiter, requireRole(['DIRECTOR']), async (c) => {
+    const contentType = c.req.header('content-type') ?? '';
+    const state = await store.getState();
+    const actor = c.get('user');
+
+    let mode: 'replace' | 'upsert' = 'replace';
+    let result: Awaited<ReturnType<typeof ingestFromPostgresUrl>>;
+
+    if (contentType.includes('multipart/form-data')) {
+      const body = await c.req.parseBody().catch(() => null);
+      const file = body?.file;
+      const rawMode = body?.mode;
+      const facilityId = typeof body?.facilityId === 'string' && body.facilityId.trim() ? body.facilityId.trim() : undefined;
+      mode = rawMode === 'upsert' ? 'upsert' : 'replace';
+      if (!(file instanceof File)) {
+        return c.json({ error: 'Missing SQLite database file', errors: ['Missing file field'] }, 400);
+      }
+      const buffer = new Uint8Array(await file.arrayBuffer());
+      let tables: TableMapping = {};
+      if (typeof body?.tables === 'string' && body.tables.trim()) {
+        try {
+          tables = JSON.parse(body.tables) as TableMapping;
+        } catch {
+          return c.json({ error: 'Invalid table mapping JSON', errors: ['Invalid table mapping'] }, 400);
+        }
+      }
+      result = ingestFromSqliteBuffer(buffer, state.dataset, mode, tables, facilityId);
+    } else {
+      const parsed = postgresIngestSchema.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) {
+        return c.json(
+          { error: 'Invalid PostgreSQL ingestion payload', errors: ['Invalid request body'] },
+          400,
+        );
+      }
+      mode = parsed.data.mode;
+      result = await ingestFromPostgresUrl(
+        parsed.data.connectionUrl,
+        env,
+        state.dataset,
+        mode,
+        parsed.data.tables,
+        parsed.data.facilityId,
+      );
+    }
+
+    if (!result.ok) {
+      return c.json({ error: result.errors[0] ?? 'DB ingestion failed', errors: result.errors }, 400);
+    }
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      result.dataset.currentSimDay,
+      actor,
+      'DATASET_IMPORTED',
+      `db-${mode}`,
+      result.summary,
+    );
+
+    const nextState = {
+      ...state,
+      currentSimDay: result.dataset.currentSimDay,
+      dataset: result.dataset,
+      inTransit: mode === 'replace' ? [] : state.inTransit,
+      rejectedPairs: mode === 'replace' ? [] : state.rejectedPairs,
+      scheduledOrders: mode === 'replace' ? [] : state.scheduledOrders,
+      auditLog: nextAudit,
+    };
+    await store.setState(nextState);
+    return c.json({ ...dashboardPayload(nextState), counts: result.counts });
   });
 
   app.get('/api/export', auth, async (c) => {

@@ -98,7 +98,7 @@ function parseDemandHistory(raw: string): number[] | null {
   return parts;
 }
 
-function buildDefaultRoutes(facilities: Facility[]): TransportRoute[] {
+export function buildDefaultRoutes(facilities: Facility[]): TransportRoute[] {
   const routes: TransportRoute[] = [];
   for (const from of facilities) {
     for (const to of facilities) {
