@@ -104,7 +104,7 @@ describe('Relational DB Normalization & Ingestion', () => {
 
     const bytes = fs.readFileSync(sourceDbPath);
     const baseDs = createClassicPreset();
-    const direct = ingestFromSqliteBuffer(bytes, baseDs, 'replace');
+    const direct = await ingestFromSqliteBuffer(bytes, baseDs, 'replace');
     expect(direct.ok).toBe(true);
     if (direct.ok) {
       expect(direct.counts.facilities).toBe(2);

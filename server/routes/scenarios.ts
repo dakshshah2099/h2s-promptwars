@@ -298,7 +298,7 @@ export function registerScenarioRoutes(
           return c.json({ error: 'Invalid table mapping JSON', errors: ['Invalid table mapping'] }, 400);
         }
       }
-      result = ingestFromSqliteBuffer(buffer, state.dataset, mode, tables, facilityId);
+      result = await ingestFromSqliteBuffer(buffer, state.dataset, mode, tables, facilityId);
     } else {
       const parsed = postgresIngestSchema.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) {

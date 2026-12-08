@@ -1,9 +1,7 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
-import { Client } from 'pg';
 import { z } from 'zod';
 import { buildDefaultRoutes } from '../src/engine/importExport.js';
 import type {
@@ -15,9 +13,6 @@ import type {
   TransportRoute,
 } from '../src/engine/types.js';
 import type { AppEnv } from './env.js';
-
-const require = createRequire(import.meta.url);
-const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 
 const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)?$/;
 
@@ -323,16 +318,26 @@ function readSqliteTable(db: DatabaseSyncType, candidates: string[]): Record<str
   return [];
 }
 
-export function ingestFromSqliteBuffer(
+export async function ingestFromSqliteBuffer(
   buffer: Uint8Array,
   currentDataset: NetworkDataset,
   mode: 'replace' | 'upsert',
   tables: TableMapping = {},
   facilityId?: string,
-): DbIngestResult {
+): Promise<DbIngestResult> {
   if (buffer.byteLength === 0 || buffer.byteLength > 10 * 1024 * 1024) {
     return { ok: false, errors: ['SQLite file must be between 1 byte and 10 MB'] };
   }
+
+  const sqliteMod = (
+    typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function'
+      ? process.getBuiltinModule('node:sqlite')
+      : null
+  ) as typeof import('node:sqlite') | null;
+  if (!sqliteMod) {
+    return { ok: false, errors: ['SQLite file ingestion is not supported in this runtime'] };
+  }
+  const { DatabaseSync } = sqliteMod;
 
   const tmpPath = path.join(os.tmpdir(), `medpulse-ingest-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
   let db: DatabaseSyncType | null = null;
@@ -428,6 +433,7 @@ export async function ingestFromPostgresUrl(
     };
   }
 
+  const { Client } = await import('pg');
   const client = new Client({
     connectionString: connectionUrl,
     connectionTimeoutMillis: 5000,
