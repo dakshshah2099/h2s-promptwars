@@ -13,7 +13,7 @@ import {
 } from '../middleware.js';
 import type { Store } from '../storeSchema.js';
 
-function signConfirmToken(command: CopilotCommand, userId: string, secret: string): string {
+export function signConfirmToken(command: CopilotCommand, userId: string, secret: string): string {
   const payload = JSON.stringify({ command, userId, exp: Math.floor(Date.now() / 1000) + 300 });
   const encoded = Buffer.from(payload, 'utf-8').toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
