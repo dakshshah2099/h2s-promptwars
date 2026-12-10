@@ -69,7 +69,8 @@ describe('Gemini Live WebSocket Voice Proxy & PCM helpers', () => {
     expect(setup.setup.generationConfig.responseModalities).toEqual(['AUDIO']);
     expect(setup.setup.inputAudioTranscription).toEqual({});
     expect(setup.setup.outputAudioTranscription).toEqual({});
-    expect(setup.setup.systemInstruction.parts[0]!.text).toContain('MedPulse AI Voice Agent');
+    expect(setup.setup.systemInstruction.parts[0]!.text).toContain('MedPulse AI');
+    expect(setup.setup.systemInstruction.parts[0]!.text).toContain('stage_supply_action');
   });
 
   it('rejects unauthenticated upgrades and relays authenticated frames to Gemini upstream', async () => {
@@ -145,5 +146,95 @@ describe('Gemini Live WebSocket Voice Proxy & PCM helpers', () => {
     expect(received).toContain('turnComplete');
     expect(upstreamMessages.some((m) => m.includes('"setup"'))).toBe(true);
     expect(upstreamMessages.some((m) => m.includes('"realtimeInput"'))).toBe(true);
+  });
+
+  it('handles bidirectional toolCall staging, confirmation, and execution over WebSocket', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'medpulse-live-tools-'));
+    tempDirs.push(dir);
+    const env = parseEnv({
+      DATA_FILE_PATH: path.join(dir, 'medpulse.db'),
+      GEMINI_API_KEY: 'gem-test-key',
+    });
+    const store = initStore(env);
+    openStores.push(store);
+
+    const upstreamMessages: string[] = [];
+    const mockUpstream = Object.assign(new EventEmitter(), {
+      readyState: WebSocket.OPEN as number,
+      send(data: string) {
+        upstreamMessages.push(data);
+      },
+      close() {
+        mockUpstream.readyState = WebSocket.CLOSED;
+        mockUpstream.emit('close', 1000, Buffer.from(''));
+      },
+    });
+
+    const server = http.createServer();
+    openServers.push(server);
+    openWss.push(
+      attachLiveVoiceServer(server, env, store, () => {
+        queueMicrotask(() => mockUpstream.emit('open'));
+        return mockUpstream as unknown as WebSocket;
+      }),
+    );
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+
+    const director = store.getState().users.find((u) => u.role === 'DIRECTOR')!;
+    const token = signSessionToken(
+      { id: director.id, email: director.email, name: director.name, role: director.role },
+      env.SESSION_SECRET,
+    );
+
+    const clientEvents: Array<Record<string, unknown>> = [];
+    await new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${addr.port}/api/ai/live`, {
+        headers: { Cookie: `medpulse_session=${encodeURIComponent(token)}` },
+      });
+      ws.on('open', () => {
+        setTimeout(() => {
+          mockUpstream.emit(
+            'message',
+            JSON.stringify({
+              toolCall: {
+                functionCalls: [
+                  {
+                    id: 'call-1',
+                    name: 'stage_supply_action',
+                    args: { type: 'STEP_SIMULATION', days: 3 },
+                  },
+                ],
+              },
+            }),
+          );
+        }, 20);
+      });
+      ws.on('message', (data) => {
+        const msg = JSON.parse(data.toString('utf8')) as Record<string, unknown>;
+        clientEvents.push(msg);
+        if (msg.type === 'medpulse_pending_action') {
+          mockUpstream.emit(
+            'message',
+            JSON.stringify({
+              toolCall: {
+                functionCalls: [{ id: 'call-2', name: 'execute_staged_action', args: {} }],
+              },
+            }),
+          );
+        } else if (msg.type === 'medpulse_action_executed') {
+          ws.close();
+          resolve();
+        }
+      });
+      ws.on('error', reject);
+    });
+
+    expect(clientEvents[0]?.type).toBe('medpulse_pending_action');
+    expect(clientEvents[1]?.type).toBe('medpulse_action_executed');
+    expect(clientEvents[1]?.actionStatus).toBe('EXECUTED');
+    expect(store.getState().currentSimDay).toBe(3);
+    expect(upstreamMessages.some((m) => m.includes('"toolResponse"') && m.includes('call-1'))).toBe(true);
+    expect(upstreamMessages.some((m) => m.includes('"toolResponse"') && m.includes('call-2'))).toBe(true);
   });
 });
