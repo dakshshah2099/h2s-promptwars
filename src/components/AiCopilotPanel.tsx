@@ -9,7 +9,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useVoiceAgent } from '../hooks/useVoiceAgent.js';
+import { useVoiceAgent, type LiveActionEvent } from '../hooks/useVoiceAgent.js';
 
 interface CopilotAnswer {
   answer: string;
@@ -92,12 +92,72 @@ export function AiCopilotPanel({
     [autoSpeak, onDashboardUpdate],
   );
 
+  const handleLiveActionEvent = useCallback(
+    (ev: LiveActionEvent) => {
+      if (ev.type === 'medpulse_pending_action') {
+        setResult((prev) => ({
+          answer: prev?.answer ?? 'Voice agent staged an action for your confirmation.',
+          citedFacilities: prev?.citedFacilities ?? [],
+          citedBatches: prev?.citedBatches ?? [],
+          suggestedAction: ev.actionTaken,
+          actionStatus: 'PENDING_CONFIRMATION',
+          actionTaken: ev.actionTaken,
+          pendingCommand: ev.pendingCommand,
+          confirmToken: ev.confirmToken,
+          modelUsed: 'gemini-live',
+          mode: 'LIVE',
+        }));
+      } else if (ev.type === 'medpulse_action_executed') {
+        setResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                actionStatus: ev.actionStatus,
+                actionTaken: ev.actionTaken ?? prev.actionTaken,
+                pendingCommand: undefined,
+                confirmToken: undefined,
+              }
+            : {
+                answer: ev.actionTaken ?? 'Voice action processed.',
+                citedFacilities: [],
+                citedBatches: [],
+                suggestedAction: ev.actionTaken ?? '',
+                actionStatus: ev.actionStatus,
+                actionTaken: ev.actionTaken,
+                modelUsed: 'gemini-live',
+                mode: 'LIVE',
+              },
+        );
+        if (ev.dashboard && onDashboardUpdate) {
+          onDashboardUpdate(ev.dashboard);
+        }
+      } else if (ev.type === 'medpulse_action_cancelled') {
+        setResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                actionStatus: 'NONE',
+                actionTaken: 'Action cancelled.',
+                pendingCommand: undefined,
+                confirmToken: undefined,
+              }
+            : prev,
+        );
+      }
+    },
+    [onDashboardUpdate],
+  );
+
   const {
     voiceState,
     voiceError,
+    liveConnected,
+    liveUserTranscript,
+    liveAgentTranscript,
     micSupported,
     startListening,
     stopListening,
+    sendLiveContextNote,
     speak,
     stopSpeaking,
   } = useVoiceAgent({
@@ -107,6 +167,7 @@ export function AiCopilotPanel({
       setQuestion(text);
       void ask(text, true, speak);
     },
+    onLiveActionEvent: handleLiveActionEvent,
   });
 
   useEffect(() => {
@@ -157,7 +218,9 @@ export function AiCopilotPanel({
       if (data.dashboard && onDashboardUpdate) {
         onDashboardUpdate(data.dashboard);
       }
-      if (autoSpeak && data.actionTaken) {
+      if (liveConnected && data.actionTaken) {
+        sendLiveContextNote(`Operator confirmed via UI: ${data.actionTaken}`);
+      } else if (autoSpeak && data.actionTaken) {
         void speak(data.actionTaken);
       }
     } catch {
@@ -268,7 +331,13 @@ export function AiCopilotPanel({
           type="button"
           disabled={!micSupported || loading || voiceState === 'transcribing'}
           aria-label={voiceState === 'listening' ? 'Stop listening' : 'Start voice command'}
-          title={voiceState === 'listening' ? 'Stop listening (v)' : 'Speak command (v)'}
+          title={
+            voiceState === 'listening'
+              ? 'End live voice session (v)'
+              : liveVoiceConfigured
+                ? 'Start Gemini Live bidirectional voice agent (v)'
+                : 'Speak command (v)'
+          }
           onClick={() => {
             if (voiceState === 'listening') {
               stopListening();
@@ -285,7 +354,7 @@ export function AiCopilotPanel({
           {voiceState === 'listening' ? (
             <>
               <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-              <span>Listening…</span>
+              <span>{liveConnected ? 'End Live Voice' : 'Listening…'}</span>
             </>
           ) : voiceState === 'transcribing' ? (
             <>
@@ -295,7 +364,7 @@ export function AiCopilotPanel({
           ) : (
             <>
               <Mic className="h-3.5 w-3.5 text-[#7B2CBF]" aria-hidden="true" />
-              <span>Speak</span>
+              <span>{liveVoiceConfigured ? 'Live Voice' : 'Speak'}</span>
             </>
           )}
         </button>
@@ -315,6 +384,27 @@ export function AiCopilotPanel({
           className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-800"
         >
           {error ?? voiceError}
+        </div>
+      )}
+
+      {liveConnected && (
+        <div className="mt-3 rounded-lg border border-[#7B2CBF]/30 bg-[#F5EEFC]/60 px-3.5 py-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2 font-mono-code text-[11px] font-semibold text-[#7B2CBF]">
+            <span>GEMINI LIVE SESSION ACTIVE · FULL-DUPLEX AUDIO</span>
+            <span>Speak naturally or interrupt anytime</span>
+          </div>
+          {liveUserTranscript && (
+            <p className="mt-1.5 text-[#1C1917]">
+              <span className="font-semibold text-[#57534E]">You: </span>
+              {liveUserTranscript}
+            </p>
+          )}
+          {liveAgentTranscript && (
+            <p className="mt-1 text-[#1C1917]">
+              <span className="font-semibold text-[#7B2CBF]">MedPulse Live: </span>
+              {liveAgentTranscript}
+            </p>
+          )}
         </div>
       )}
 

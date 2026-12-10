@@ -65,10 +65,35 @@ export function pcm16Base64ToFloat32(base64: string): Float32Array {
   return out;
 }
 
+export type LiveActionEvent =
+  | {
+      type: 'medpulse_pending_action';
+      actionStatus: 'PENDING_CONFIRMATION';
+      actionTaken: string;
+      pendingCommand: unknown;
+      confirmToken: string;
+    }
+  | {
+      type: 'medpulse_action_executed';
+      actionStatus: 'EXECUTED' | 'BLOCKED' | 'NONE';
+      actionTaken?: string;
+      dashboard?: unknown;
+    }
+  | {
+      type: 'medpulse_action_cancelled';
+    };
+
 interface GeminiLiveServerMessage {
   setupComplete?: unknown;
   error?: string;
+  type?: string;
+  actionStatus?: string;
+  actionTaken?: string;
+  pendingCommand?: unknown;
+  confirmToken?: string;
+  dashboard?: unknown;
   serverContent?: {
+    interrupted?: boolean;
     turnComplete?: boolean;
     inputTranscription?: { text?: string };
     outputTranscription?: { text?: string };
@@ -85,15 +110,20 @@ interface UseVoiceAgentOptions {
   aiConfigured: boolean;
   liveVoiceConfigured?: boolean;
   onTranscript: (text: string) => void;
+  onLiveActionEvent?: (event: LiveActionEvent) => void;
 }
 
 export function useVoiceAgent({
   aiConfigured,
   liveVoiceConfigured = false,
   onTranscript,
+  onLiveActionEvent,
 }: UseVoiceAgentOptions) {
   const [voiceState, setVoiceState] = useState<VoiceAgentState>('idle');
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [liveUserTranscript, setLiveUserTranscript] = useState('');
+  const [liveAgentTranscript, setLiveAgentTranscript] = useState('');
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -107,11 +137,19 @@ export function useVoiceAgent({
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const playbackCtxRef = useRef<AudioContext | null>(null);
   const nextPlayTimeRef = useRef(0);
-  const liveTranscriptRef = useRef('');
+  const newTurnRef = useRef(true);
 
   const micSupported =
     typeof window !== 'undefined' &&
     Boolean(navigator.mediaDevices?.getUserMedia || getSpeechRecognitionCtor());
+
+  const clearPlaybackQueue = useCallback(() => {
+    if (playbackCtxRef.current) {
+      void playbackCtxRef.current.close().catch(() => {});
+      playbackCtxRef.current = null;
+      nextPlayTimeRef.current = 0;
+    }
+  }, []);
 
   const stopLiveCapture = useCallback(() => {
     if (processorRef.current) {
@@ -128,8 +166,9 @@ export function useVoiceAgent({
     }
   }, []);
 
-  const closeLiveSocket = useCallback(() => {
+  const closeLiveSession = useCallback(() => {
     stopLiveCapture();
+    clearPlaybackQueue();
     if (wsRef.current) {
       wsRef.current.onopen = null;
       wsRef.current.onmessage = null;
@@ -140,23 +179,21 @@ export function useVoiceAgent({
       }
       wsRef.current = null;
     }
-  }, [stopLiveCapture]);
+    setLiveConnected(false);
+    setVoiceState('idle');
+  }, [clearPlaybackQueue, stopLiveCapture]);
 
   const stopSpeaking = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
-    if (playbackCtxRef.current) {
-      void playbackCtxRef.current.close().catch(() => {});
-      playbackCtxRef.current = null;
-      nextPlayTimeRef.current = 0;
-    }
+    clearPlaybackQueue();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
-    setVoiceState((s) => (s === 'speaking' ? 'idle' : s));
-  }, []);
+    setVoiceState((s) => (s === 'speaking' ? (liveConnected ? 'listening' : 'idle') : s));
+  }, [clearPlaybackQueue, liveConnected]);
 
   const playPcmChunk = useCallback((base64Data: string) => {
     if (typeof window === 'undefined' || typeof AudioContext === 'undefined') return;
@@ -177,8 +214,14 @@ export function useVoiceAgent({
     nextPlayTimeRef.current = startAt + buffer.duration;
   }, []);
 
-  const speakWithRestOrBrowser = useCallback(
-    async (clean: string) => {
+  // Fallback TTS used only when REST / Groq text copilot responds (Gemini Live disabled/unavailable)
+  const speak = useCallback(
+    async (text: string) => {
+      const clean = text.trim();
+      if (!clean || typeof window === 'undefined' || liveConnected) return;
+      stopSpeaking();
+      setVoiceState('speaking');
+
       if (aiConfigured && !cloudTtsDisabledRef.current) {
         try {
           const res = await fetch('/api/ai/speak', {
@@ -222,115 +265,10 @@ export function useVoiceAgent({
         setVoiceState('idle');
       }
     },
-    [aiConfigured],
+    [aiConfigured, liveConnected, stopSpeaking],
   );
 
-  const speak = useCallback(
-    async (text: string) => {
-      const clean = text.trim();
-      if (!clean || typeof window === 'undefined') return;
-      stopSpeaking();
-      setVoiceState('speaking');
-
-      if (liveVoiceConfigured && typeof WebSocket !== 'undefined') {
-        try {
-          const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-          const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live`);
-          wsRef.current = ws;
-
-          const spokeViaWs = await new Promise<boolean>((resolve) => {
-            let receivedAudio = false;
-            let settled = false;
-            const finish = (ok: boolean) => {
-              if (settled) return;
-              settled = true;
-              resolve(ok);
-            };
-
-            const timer = window.setTimeout(() => {
-              if (!receivedAudio) {
-                ws.close();
-                finish(false);
-              }
-            }, 8000);
-
-            const sendSpeakTurn = () => {
-              ws.send(
-                JSON.stringify({
-                  clientContent: {
-                    turns: [
-                      {
-                        role: 'user',
-                        parts: [{ text: `Read aloud concisely without adding extra facts: ${clean}` }],
-                      },
-                    ],
-                    turnComplete: true,
-                  },
-                }),
-              );
-            };
-
-            let sentTurn = false;
-            ws.onmessage = (ev) => {
-              try {
-                const msg = JSON.parse(String(ev.data)) as GeminiLiveServerMessage;
-                if (msg.error) {
-                  window.clearTimeout(timer);
-                  ws.close();
-                  finish(false);
-                  return;
-                }
-                if (msg.setupComplete && !sentTurn) {
-                  sentTurn = true;
-                  sendSpeakTurn();
-                }
-                const parts = msg.serverContent?.modelTurn?.parts ?? [];
-                for (const part of parts) {
-                  if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/pcm')) {
-                    receivedAudio = true;
-                    playPcmChunk(part.inlineData.data);
-                  }
-                }
-                if (msg.serverContent?.turnComplete) {
-                  window.clearTimeout(timer);
-                  const remainingMs = playbackCtxRef.current
-                    ? Math.max(150, (nextPlayTimeRef.current - playbackCtxRef.current.currentTime) * 1000)
-                    : 150;
-                  window.setTimeout(() => {
-                    setVoiceState((s) => (s === 'speaking' ? 'idle' : s));
-                    ws.close();
-                  }, remainingMs);
-                  finish(true);
-                }
-              } catch {
-                // Ignore non-JSON frames
-              }
-            };
-
-            ws.onerror = () => {
-              window.clearTimeout(timer);
-              finish(false);
-            };
-
-            ws.onclose = () => {
-              window.clearTimeout(timer);
-              if (!receivedAudio) {
-                finish(false);
-              }
-            };
-          });
-
-          if (spokeViaWs) return;
-        } catch {
-          // Fall back to REST / browser speechSynthesis
-        }
-      }
-
-      await speakWithRestOrBrowser(clean);
-    },
-    [liveVoiceConfigured, playPcmChunk, speakWithRestOrBrowser, stopSpeaking],
-  );
-
+  // Fallback REST STT + Web Speech API when Gemini Live is unavailable
   const startRestOrBrowserListening = useCallback(async () => {
     const SpeechCtor = getSpeechRecognitionCtor();
     const canCloudRecord =
@@ -427,18 +365,8 @@ export function useVoiceAgent({
   }, [aiConfigured, onTranscript]);
 
   const stopListening = useCallback(() => {
-    if (wsRef.current && captureCtxRef.current) {
-      stopLiveCapture();
-      if (wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
-      }
-      const transcript = liveTranscriptRef.current.trim();
-      liveTranscriptRef.current = '';
-      setVoiceState('idle');
-      closeLiveSocket();
-      if (transcript) {
-        onTranscript(transcript);
-      }
+    if (wsRef.current) {
+      closeLiveSession();
       return;
     }
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
@@ -448,7 +376,7 @@ export function useVoiceAgent({
       recognitionRef.current.stop();
       recognitionRef.current = null;
     }
-  }, [closeLiveSocket, onTranscript, stopLiveCapture]);
+  }, [closeLiveSession]);
 
   const startListening = useCallback(async () => {
     setVoiceError(null);
@@ -464,7 +392,9 @@ export function useVoiceAgent({
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         streamRef.current = stream;
-        liveTranscriptRef.current = '';
+        setLiveUserTranscript('');
+        setLiveAgentTranscript('');
+        newTurnRef.current = true;
 
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live`);
@@ -501,25 +431,75 @@ export function useVoiceAgent({
           try {
             const msg = JSON.parse(String(ev.data)) as GeminiLiveServerMessage;
             if (msg.error) {
-              closeLiveSocket();
-              setVoiceState('idle');
-              void startRestOrBrowserListening();
+              setVoiceError(msg.error);
+              const fellBackBeforeSetup = !setupDone;
+              closeLiveSession();
+              if (fellBackBeforeSetup) {
+                void startRestOrBrowserListening();
+              }
               return;
             }
             if (msg.setupComplete) {
               setupDone = true;
+              setLiveConnected(true);
+              setVoiceState('listening');
+              return;
             }
+            if (msg.type === 'medpulse_pending_action' && onLiveActionEvent) {
+              onLiveActionEvent({
+                type: 'medpulse_pending_action',
+                actionStatus: 'PENDING_CONFIRMATION',
+                actionTaken: msg.actionTaken ?? 'Confirm voice action',
+                pendingCommand: msg.pendingCommand,
+                confirmToken: msg.confirmToken ?? '',
+              });
+              return;
+            }
+            if (msg.type === 'medpulse_action_executed' && onLiveActionEvent) {
+              onLiveActionEvent({
+                type: 'medpulse_action_executed',
+                actionStatus:
+                  (msg.actionStatus as 'EXECUTED' | 'BLOCKED' | 'NONE') ?? 'EXECUTED',
+                actionTaken: msg.actionTaken,
+                dashboard: msg.dashboard,
+              });
+              return;
+            }
+            if (msg.type === 'medpulse_action_cancelled' && onLiveActionEvent) {
+              onLiveActionEvent({ type: 'medpulse_action_cancelled' });
+              return;
+            }
+
+            if (msg.serverContent?.interrupted) {
+              clearPlaybackQueue();
+              setVoiceState('listening');
+            }
+
             const inputChunk = msg.serverContent?.inputTranscription?.text;
             if (inputChunk) {
-              liveTranscriptRef.current += inputChunk;
+              if (newTurnRef.current) {
+                newTurnRef.current = false;
+                setLiveUserTranscript(inputChunk);
+                setLiveAgentTranscript('');
+              } else {
+                setLiveUserTranscript((prev) => prev + inputChunk);
+              }
             }
-            if (msg.serverContent?.turnComplete && liveTranscriptRef.current.trim()) {
-              const finalTranscript = liveTranscriptRef.current.trim();
-              liveTranscriptRef.current = '';
-              stopLiveCapture();
-              closeLiveSocket();
-              setVoiceState('idle');
-              onTranscript(finalTranscript);
+
+            const outputChunk = msg.serverContent?.outputTranscription?.text;
+            if (outputChunk) {
+              setLiveAgentTranscript((prev) => prev + outputChunk);
+            }
+
+            const parts = msg.serverContent?.modelTurn?.parts ?? [];
+            for (const part of parts) {
+              if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/pcm')) {
+                playPcmChunk(part.inlineData.data);
+              }
+            }
+
+            if (msg.serverContent?.turnComplete) {
+              newTurnRef.current = true;
             }
           } catch {
             // Ignore malformed frames
@@ -527,31 +507,53 @@ export function useVoiceAgent({
         };
 
         ws.onerror = () => {
-          closeLiveSocket();
-          setVoiceState('idle');
-          void startRestOrBrowserListening();
+          const fellBackBeforeSetup = !setupDone;
+          closeLiveSession();
+          if (fellBackBeforeSetup) {
+            void startRestOrBrowserListening();
+          }
+        };
+
+        ws.onclose = () => {
+          if (wsRef.current === ws) {
+            closeLiveSession();
+          }
         };
 
         setVoiceState('listening');
         return;
       } catch {
-        closeLiveSocket();
+        closeLiveSession();
       }
     }
 
     await startRestOrBrowserListening();
   }, [
-    closeLiveSocket,
+    clearPlaybackQueue,
+    closeLiveSession,
     liveVoiceConfigured,
-    onTranscript,
+    onLiveActionEvent,
+    playPcmChunk,
     startRestOrBrowserListening,
-    stopLiveCapture,
     stopSpeaking,
   ]);
 
+  const sendLiveContextNote = useCallback((note: string) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          clientContent: {
+            turns: [{ role: 'user', parts: [{ text: note }] }],
+            turnComplete: true,
+          },
+        }),
+      );
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
-      closeLiveSocket();
+      closeLiveSession();
       stopSpeaking();
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         recorderRef.current.stop();
@@ -561,14 +563,18 @@ export function useVoiceAgent({
         recognitionRef.current = null;
       }
     };
-  }, [closeLiveSocket, stopSpeaking]);
+  }, [closeLiveSession, stopSpeaking]);
 
   return {
     voiceState,
     voiceError,
+    liveConnected,
+    liveUserTranscript,
+    liveAgentTranscript,
     micSupported,
     startListening,
     stopListening,
+    sendLiveContextNote,
     speak,
     stopSpeaking,
   };
